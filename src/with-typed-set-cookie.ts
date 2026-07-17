@@ -2,7 +2,7 @@
  * Type-only helpers for retrofitting Set-Cookie validation onto a Headers
  * object (Fetch API, undici, workers — anything shaped like it):
  *
- *   import type { WithTypedSetCookie } from 'cookie-ts-const/headers';
+ *   import type { WithTypedSetCookie } from 'strict-http';
  *
  *   const headers = new Headers() as WithTypedSetCookie<Headers>;
  *   headers.append('Set-Cookie', 'id=1; SameSite=None');

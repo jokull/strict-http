@@ -17,7 +17,7 @@ declare const raw: HeadersLike;
 declare const dynamic: string;
 const headers = withTypedSetCookie(raw);
 
-describe('WithTypedSetCookie (cookie-ts-const/headers)', () => {
+describe('WithTypedSetCookie', () => {
   it('validates Set-Cookie literals and leaves everything else alone', () => {
     headers.append('Set-Cookie', 'session=abc; Path=/; HttpOnly; Secure; SameSite=Lax');
     headers.set('Set-Cookie', '__Host-id=1; Secure; Path=/');

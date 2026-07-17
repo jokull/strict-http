@@ -1,6 +1,8 @@
 # strict-http
 
-**Compile-time validation for the HTTP header values you write by hand.**
+**Deep validation for HTTP header values. Proven in your editor when a value
+is literal; enforced at runtime when it isn't. One set of rules, two engines,
+byte-identical messages.**
 
 ```ts
 import { strictCacheControl } from 'strict-http';
@@ -10,11 +12,37 @@ c.header('Cache-Control', strictCacheControl('no-store, max-age=3600'));
 // Argument of type '"no-store, max-age=3600"' is not assignable to parameter
 // of type '… & "✗ \"no-store\" contradicts \"max-age\" — no-store forbids
 // caching entirely"'
+
+strictCacheControl(someDynamicString);
+// TypeError: Cache-Control: "no-store" contradicts "max-age" — no-store
+// forbids caching entirely
 ```
 
-The red squiggle is the product. The error message is the diagnosis. There is
-no build step, no ESLint plugin, no wrapper class — the validators are
-recursive-descent parsers written in TypeScript template literal types.
+Same defect, same sentence — one caught by the compiler, one thrown at
+runtime. There is no mode where a `strict*` function lets a bad value
+through.
+
+## Two engines, one grammar
+
+Every header grammar in this library is implemented twice:
+
+- **A type-level parser** — recursive descent written in template literal
+  types. Character-class validation, duplicate detection, cross-directive
+  contradiction rules, even numeric comparison (HSTS's `preload` requires
+  `max-age ≥ 31536000`, and that comparison happens in the type system).
+  No build step, no ESLint plugin, no codegen.
+- **A runtime mirror** — a dependency-free validator implementing the same
+  rules in the same order. Not a regex sanity check: the full grammar,
+  including the contradiction and cross-header logic, executing on the
+  strings the compiler can't see (session IDs, nonces, echoed origins).
+
+The two are held together by **parity tests**: every grammar's suite asserts
+that the type-level diagnostic and the runtime message are the same string.
+The error in your production logs is the error you'd have seen in your
+editor.
+
+Static checking goes as far as the type system can genuinely see — then
+runtime covers the last mile with the same contract, not a weaker one.
 
 ## It's just strings
 
@@ -42,12 +70,6 @@ setResponseHeaders(new Headers({
 
 Delete the wrapper and your code still works — you just lose the bouncer.
 
-**One contract everywhere:** static checking goes as far as the type system
-can see, and the last mile is runtime. Literals are proven in your editor;
-dynamic strings hit the same rules at runtime and throw a `TypeError` with
-the *identical message*. There is no mode where a `strict*` function lets a
-bad value through.
-
 ## Three tiers
 
 | Tier | Import | Checks |
@@ -56,9 +78,9 @@ bad value through.
 | Record | `strictHeaders({...})` | every entry's name + grammar |
 | Response | `strictResponse(body, init)` | everything above **+ cross-header/status rules**, returns a real `Response` |
 
-All three: compile-time for literals, runtime for everything else. For a
-literal the runtime pass is redundant by construction — it costs microseconds
-on a short string and keeps the guarantee unconditional.
+All three run both engines: compile-time for literals, runtime for
+everything. For a literal the runtime pass is redundant by construction — it
+costs microseconds on a short string and keeps the guarantee unconditional.
 
 `strictHeaders` puts the error on the exact property:
 
@@ -92,9 +114,7 @@ strictResponse('…', { status: 204 });
 
 ## The cookie toolkit
 
-The Set-Cookie grammar comes with exactly-typed parsing and serialization
-(folded in from [cookie-ts-const](https://github.com/jokull/cookie-ts-const),
-where this library began):
+The Set-Cookie grammar comes with exactly-typed parsing and serialization:
 
 ```ts
 import { parseSetCookie, serializeSetCookie, getCookie } from 'strict-http';
@@ -197,35 +217,36 @@ setResponseHeaders(new Headers(strictHeaders({
 | --- | --- |
 | `Cache-Control` / `CDN-Cache-Control` | directive grammar, integer values, duplicates, casing — and contradictions: `no-store` vs `max-age`, `public` vs `private`, `no-cache` vs `immutable`, `private` + `s-maxage` |
 | `Set-Cookie` | RFC 6265 name/value character rules, IMF-fixdate `Expires`, integer `Max-Age`, `SameSite=None` ⇒ `Secure`, `Partitioned` ⇒ `Secure`, `__Host-`/`__Secure-` prefix rules, duplicates, separators |
-| `Strict-Transport-Security` | directive grammar, duplicates, required `max-age` — and the preload contract: `preload` ⇒ `includeSubDomains` + `max-age ≥ 31536000` (yes, the numeric comparison happens in the type system) |
+| `Cookie` | pair grammar, name/value character rules, duplicate cookie names |
+| `Strict-Transport-Security` | directive grammar, duplicates, required `max-age` — and the preload contract: `preload` ⇒ `includeSubDomains` + `max-age ≥ 31536000` |
 | `Content-Security-Policy` (+ `-Report-Only`) | directive names and casing, duplicates — and source-expression rules: bare keywords (`self` vs `'self'`, the classic), nonce/hash shape (`'nonce-<base64>'`, `sha256/384/512`), `'none'` must be alone, `upgrade-insecure-requests` takes no value, deprecated `block-all-mixed-content`, sandbox flag enum |
 | `Link` | `<URI>` bracketing, parameter grammar, duplicates — `rel` required, `rel=preload` ⇒ `as` with the destination enum, `crossorigin`/`fetchpriority` value enums, MIME-shaped `type` |
 | `ETag` | must be quoted (`"abc"` not `abc` — the classic), `W/` weak prefix casing, forbidden characters in the opaque tag |
 | header names | RFC 9110 token characters |
 | cross-header | `Set-Cookie` + `Cache-Control: public`, `Access-Control-Allow-Credentials: true` + `Allow-Origin: *`, redirects without `Location`, null-body statuses with a body |
 
-Every rule has a **runtime mirror with the same message** (`validateSetCookie`,
-`validateCacheControl`, `validateHsts`, `validateHeaderValue`) — so dynamic
-values get the same scrutiny at the `strictHeaders`/`strictResponse` tier,
-and the error you see in production logs is the error you'd have seen in
-your editor.
+Every row applies to **both engines** — the type-level check on literals and
+the `validate*` runtime mirrors (`validateSetCookie`, `validateCacheControl`,
+`validateHsts`, `validateCsp`, `validateLink`, `validateETag`,
+`validateHeaderValue`) on everything else.
 
-## What it can't check
+## What neither engine checks
 
-Honesty section: values assembled at runtime (nonce-interpolated CSP, echoed
-CORS origins) pass the type layer by design — that's what the runtime tier is
-for. Deployment context (is this actually served over HTTPS?) is nobody's
-compile-time job. And unregistered headers pass through untouched: strictness
-is opt-in per grammar, and the registry is growing (CSP, ETag, Link,
-Permissions-Policy are on the roadmap).
+Deployment context (is this actually served over HTTPS? does this `Domain`
+match the origin?) is nobody's validation job. Unregistered headers pass
+through untouched: strictness is opt-in per grammar, and the registry is
+growing (Permissions-Policy, CORS value grammars, and Retry-After are on the
+roadmap).
 
-## Origins
+## Prior art
 
-The engine began as [cookie-ts-const](https://github.com/jokull/cookie-ts-const)
-— a type-level Set-Cookie validator, as far as we know the first of its kind.
-The technique owes debts to [ts-sql](https://github.com/codemix/ts-sql),
-[ArkType](https://arktype.io), and [HOTScript](https://github.com/gvergnaud/hotscript);
-the fluent runtime inspiration is Michael Jackson's
+As far as we know, the Set-Cookie grammar here was the first type-level
+Set-Cookie validator anywhere — runtime cookie libraries (`cookie`,
+`cookie-es`, `set-cookie-parser`, `tough-cookie`) all type their inputs as
+plain `string`. The type-level technique owes debts to
+[ts-sql](https://github.com/codemix/ts-sql), [ArkType](https://arktype.io),
+and [HOTScript](https://github.com/gvergnaud/hotscript); the fluent runtime
+inspiration is Michael Jackson's
 [@remix-run/headers](https://www.npmjs.com/package/@remix-run/headers) — use
 their classes to *read* wild headers, this library to *write* correct ones.
 
