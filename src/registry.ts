@@ -6,6 +6,7 @@
 import type { FirstDisallowedChar, TokenChar } from './internal.js';
 import type { CacheControlIssue } from './grammars/cache-control.js';
 import { validateCacheControl } from './grammars/cache-control.runtime.js';
+import type { CookieHeaderIssue } from './grammars/cookie-header.js';
 import type { CspIssue } from './grammars/csp.js';
 import { validateCsp } from './grammars/csp.runtime.js';
 import type { ETagIssue } from './grammars/etag.js';
@@ -15,7 +16,7 @@ import { validateHsts } from './grammars/hsts.runtime.js';
 import type { LinkIssue } from './grammars/link.js';
 import { validateLink } from './grammars/link.runtime.js';
 import type { SetCookieIssue } from './grammars/set-cookie.js';
-import { validateSetCookie } from './grammars/set-cookie.runtime.js';
+import { validateCookieHeader, validateSetCookie } from './grammars/set-cookie.runtime.js';
 import type { ValidationResult } from './grammars/set-cookie.runtime.js';
 
 /**
@@ -26,8 +27,10 @@ import type { ValidationResult } from './grammars/set-cookie.runtime.js';
 export type HeaderValueIssue<Name extends string, Value extends string> =
   string extends Value
     ? never
-    : Lowercase<Name> extends 'set-cookie'
-      ? SetCookieIssue<Value>
+    : Lowercase<Name> extends 'cookie'
+      ? CookieHeaderIssue<Value>
+      : Lowercase<Name> extends 'set-cookie'
+        ? SetCookieIssue<Value>
       : Lowercase<Name> extends 'cache-control' | 'cdn-cache-control'
         ? CacheControlIssue<Value>
         : Lowercase<Name> extends 'strict-transport-security'

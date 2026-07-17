@@ -90,6 +90,33 @@ strictResponse('…', { status: 204 });
 //   where `new Response` throws the same complaint at runtime
 ```
 
+## The cookie toolkit
+
+The Set-Cookie grammar comes with exactly-typed parsing and serialization
+(folded in from [cookie-ts-const](https://github.com/jokull/cookie-ts-const),
+where this library began):
+
+```ts
+import { parseSetCookie, serializeSetCookie, getCookie } from 'strict-http';
+
+const c = parseSetCookie('id=a3f; Path=/; Secure; Max-Age=3600');
+c.maxAge; // type: 3600 — a numeric literal, not number
+
+serializeSetCookie({ name: 'sid', value: 'x', path: '/', secure: true });
+// type: "sid=x; Path=/; Secure" — the init object is validated by
+// serializing it at the type level and feeding it back through the validator
+
+getCookie('session=abc; theme=dark', 'theme'); // type: "dark" — names autocomplete
+```
+
+Frameworks with object-based cookie APIs (Next.js `cookies().set`, h3,
+hono/cookie) never show you a raw Set-Cookie string — the object-shape rules
+still apply there: `serializeSetCookie({ name: '__Host-id', value: 'x', path: '/x' })`
+is a compile error before any string exists. And `WithTypedSetCookie<H>`
+retrofits literal validation onto any `Headers`-shaped object's `append`/`set`.
+The request side is covered too: the `Cookie` header has its own grammar
+(registered as `cookie`), with `parseCookieHeader` returning an exact record.
+
 ## Runtime-interpolated values: the `csp` tag
 
 Nonce-based CSPs can't be literals — the nonce changes per request. The `csp`
