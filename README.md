@@ -1,0 +1,128 @@
+# strict-http
+
+**Compile-time validation for the HTTP header values you write by hand.**
+
+```ts
+import { strictCacheControl } from 'strict-http';
+
+c.header('Cache-Control', strictCacheControl('no-store, max-age=3600'));
+//                                            ~~~~~~~~~~~~~~~~~~~~~~
+// Argument of type '"no-store, max-age=3600"' is not assignable to parameter
+// of type '… & "✗ \"no-store\" contradicts \"max-age\" — no-store forbids
+// caching entirely"'
+```
+
+The red squiggle is the product. The error message is the diagnosis. There is
+no build step, no ESLint plugin, no wrapper class — the validators are
+recursive-descent parsers written in TypeScript template literal types.
+
+## It's just strings
+
+Every function in the granular tier is a **validated identity function**: it
+returns its argument, typed as the literal you passed. That means it slots
+into any API that accepts a string — no framework cooperation required:
+
+```ts
+import { strictCacheControl, strictHsts, strictSetCookie } from 'strict-http';
+
+// Hono
+c.header('Cache-Control', strictCacheControl('public, immutable, max-age=31536000'));
+
+// next.config.ts
+headers: [
+  { key: 'Strict-Transport-Security',
+    value: strictHsts('max-age=63072000; includeSubDomains; preload') },
+]
+
+// TanStack Start
+setResponseHeaders(new Headers({
+  'Set-Cookie': strictSetCookie('__Host-session=x; Secure; Path=/; HttpOnly'),
+}));
+```
+
+Delete the wrapper and your code still works — you just lose the bouncer.
+Granular functions are compile-time only: dynamic strings pass through
+untouched (zero runtime cost, nothing to unwind).
+
+## Three tiers
+
+| Tier | Import | Checks | Runtime cost |
+| --- | --- | --- | --- |
+| Value | `strictCacheControl('…')` etc. | one header's grammar | none (identity) |
+| Record | `strictHeaders({...})` | every entry's name + grammar | validates, throws on invalid |
+| Response | `strictResponse(body, init)` | everything above **+ cross-header/status rules** | validates, returns a real `Response` |
+
+`strictHeaders` puts the error on the exact property:
+
+```ts
+const headers = strictHeaders({
+  'Content-Type': 'application/json',
+  'Cache-Control': 'public, private',
+  //               ~~~~~~~~~~~~~~~~~
+  // Type '"public, private"' is not assignable to
+  // type '"✗ \"public\" and \"private\" are mutually exclusive"'
+});
+```
+
+`strictResponse` is a drop-in for `new Response` — it returns a standard
+`Response`, so Hono handlers, Next.js route handlers, and TanStack Start
+server routes all accept it — and it sees the rules no single value can:
+
+```ts
+return strictResponse(body, {
+  status: 301,                    // ✗ status 301 is a redirect — a Location header is required
+  headers: {
+    'Cache-Control': 'public, max-age=600',
+    'Set-Cookie': 'id=1; Secure', // ✗ Set-Cookie on a publicly-cacheable response
+  },
+});
+
+strictResponse('…', { status: 204 });
+// ✗ body must be null for status 204 — caught at compile time,
+//   where `new Response` throws the same complaint at runtime
+```
+
+## What gets caught
+
+| Header | Rules |
+| --- | --- |
+| `Cache-Control` / `CDN-Cache-Control` | directive grammar, integer values, duplicates, casing — and contradictions: `no-store` vs `max-age`, `public` vs `private`, `no-cache` vs `immutable`, `private` + `s-maxage` |
+| `Set-Cookie` | RFC 6265 name/value character rules, IMF-fixdate `Expires`, integer `Max-Age`, `SameSite=None` ⇒ `Secure`, `Partitioned` ⇒ `Secure`, `__Host-`/`__Secure-` prefix rules, duplicates, separators |
+| `Strict-Transport-Security` | directive grammar, duplicates, required `max-age` — and the preload contract: `preload` ⇒ `includeSubDomains` + `max-age ≥ 31536000` (yes, the numeric comparison happens in the type system) |
+| header names | RFC 9110 token characters |
+| cross-header | `Set-Cookie` + `Cache-Control: public`, `Access-Control-Allow-Credentials: true` + `Allow-Origin: *`, redirects without `Location`, null-body statuses with a body |
+
+Every rule has a **runtime mirror with the same message** (`validateSetCookie`,
+`validateCacheControl`, `validateHsts`, `validateHeaderValue`) — so dynamic
+values get the same scrutiny at the `strictHeaders`/`strictResponse` tier,
+and the error you see in production logs is the error you'd have seen in
+your editor.
+
+## What it can't check
+
+Honesty section: values assembled at runtime (nonce-interpolated CSP, echoed
+CORS origins) pass the type layer by design — that's what the runtime tier is
+for. Deployment context (is this actually served over HTTPS?) is nobody's
+compile-time job. And unregistered headers pass through untouched: strictness
+is opt-in per grammar, and the registry is growing (CSP, ETag, Link,
+Permissions-Policy are on the roadmap).
+
+## Origins
+
+The engine began as [cookie-ts-const](https://github.com/jokull/cookie-ts-const)
+— a type-level Set-Cookie validator, as far as we know the first of its kind.
+The technique owes debts to [ts-sql](https://github.com/codemix/ts-sql),
+[ArkType](https://arktype.io), and [HOTScript](https://github.com/gvergnaud/hotscript);
+the fluent runtime inspiration is Michael Jackson's
+[@remix-run/headers](https://www.npmjs.com/package/@remix-run/headers) — use
+their classes to *read* wild headers, this library to *write* correct ones.
+
+## Development
+
+```sh
+bun install
+npx tsc --noEmit           # typecheck
+npx vitest run --typecheck # runtime + type-level tests
+```
+
+MIT

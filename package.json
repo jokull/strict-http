@@ -1,0 +1,38 @@
+{
+  "name": "strict-http",
+  "version": "0.1.0",
+  "description": "Compile-time validation of HTTP header values with TypeScript template literal types — strings that had to get past a bouncer",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --typecheck"
+  },
+  "keywords": [
+    "http",
+    "headers",
+    "cache-control",
+    "set-cookie",
+    "strict-transport-security",
+    "typescript",
+    "template-literal-types",
+    "compile-time",
+    "type-level"
+  ],
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
+  }
+}

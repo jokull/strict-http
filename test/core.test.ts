@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import {
+  strictHeaders,
+  strictResponse,
+  validateHeaderName,
+  validateHeaderValue,
+} from '../src/index.js';
+
+describe('runtime validateHeaderValue', () => {
+  it('dispatches by lowercased name', () => {
+    expect(validateHeaderValue('SET-COOKIE', 'id=1; Secure')).toEqual({ valid: true });
+    expect(validateHeaderValue('set-cookie', 'id=1; SameSite=None')).toEqual({
+      valid: false,
+      issue: 'SameSite=None requires Secure — browsers reject SameSite=None cookies without it',
+    });
+    expect(validateHeaderValue('X-Custom', 'anything; goes')).toEqual({ valid: true });
+  });
+
+  it('validates header names', () => {
+    expect(validateHeaderName('X-Total-Count')).toEqual({ valid: true });
+    expect(validateHeaderName('Cache Control')).toEqual({
+      valid: false,
+      issue: 'invalid character " " in header name "Cache Control"',
+    });
+    expect(validateHeaderName('')).toEqual({
+      valid: false,
+      issue: 'header name must not be empty',
+    });
+  });
+});
+
+describe('strictHeaders runtime', () => {
+  it('returns the record when valid', () => {
+    const h = { 'Content-Type': 'text/plain', 'X-N': '1' };
+    expect(strictHeaders(h)).toBe(h);
+  });
+
+  it('throws on invalid dynamic values with the grammar message', () => {
+    const bad: Record<string, string> = { 'Set-Cookie': 'id=1; SameSite=None' };
+    expect(() => strictHeaders(bad)).toThrowError(
+      'Set-Cookie: SameSite=None requires Secure — browsers reject SameSite=None cookies without it',
+    );
+  });
+});
+
+describe('strictResponse runtime', () => {
+  it('builds a real Response', async () => {
+    const res = strictResponse('hello', {
+      status: 201,
+      headers: { 'Content-Type': 'text/plain' },
+    });
+    expect(res).toBeInstanceOf(Response);
+    expect(res.status).toBe(201);
+    expect(res.headers.get('content-type')).toBe('text/plain');
+    expect(await res.text()).toBe('hello');
+  });
+
+  it('mirrors the cross-checks at runtime for dynamic inputs', () => {
+    const status = 301 as number;
+    expect(() => strictResponse(null, { status })).toThrowError(
+      'status 301 is a redirect — a Location header is required',
+    );
+
+    const headers: Record<string, string> = {
+      'Cache-Control': 'public, max-age=600',
+      'Set-Cookie': 'id=1; Secure',
+    };
+    expect(() => strictResponse('ok', { headers })).toThrowError(
+      /publicly-cacheable response/,
+    );
+
+    const cors: Record<string, string> = {
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Origin': '*',
+    };
+    expect(() => strictResponse('ok', { headers: cors })).toThrowError(
+      /browsers reject "\*" with credentials/,
+    );
+  });
+
+  it('accepts a redirect with Location', () => {
+    const res = strictResponse(null, { status: 302, headers: { Location: '/next' } });
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/next');
+  });
+});
