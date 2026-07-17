@@ -41,16 +41,24 @@ setResponseHeaders(new Headers({
 ```
 
 Delete the wrapper and your code still works — you just lose the bouncer.
-Granular functions are compile-time only: dynamic strings pass through
-untouched (zero runtime cost, nothing to unwind).
+
+**One contract everywhere:** static checking goes as far as the type system
+can see, and the last mile is runtime. Literals are proven in your editor;
+dynamic strings hit the same rules at runtime and throw a `TypeError` with
+the *identical message*. There is no mode where a `strict*` function lets a
+bad value through.
 
 ## Three tiers
 
-| Tier | Import | Checks | Runtime cost |
-| --- | --- | --- | --- |
-| Value | `strictCacheControl('…')` etc. | one header's grammar | none (identity) |
-| Record | `strictHeaders({...})` | every entry's name + grammar | validates, throws on invalid |
-| Response | `strictResponse(body, init)` | everything above **+ cross-header/status rules** | validates, returns a real `Response` |
+| Tier | Import | Checks |
+| --- | --- | --- |
+| Value | `strictCacheControl('…')` etc. | one header's grammar |
+| Record | `strictHeaders({...})` | every entry's name + grammar |
+| Response | `strictResponse(body, init)` | everything above **+ cross-header/status rules**, returns a real `Response` |
+
+All three: compile-time for literals, runtime for everything else. For a
+literal the runtime pass is redundant by construction — it costs microseconds
+on a short string and keeps the guarantee unconditional.
 
 `strictHeaders` puts the error on the exact property:
 
@@ -89,6 +97,9 @@ strictResponse('…', { status: 204 });
 | `Cache-Control` / `CDN-Cache-Control` | directive grammar, integer values, duplicates, casing — and contradictions: `no-store` vs `max-age`, `public` vs `private`, `no-cache` vs `immutable`, `private` + `s-maxage` |
 | `Set-Cookie` | RFC 6265 name/value character rules, IMF-fixdate `Expires`, integer `Max-Age`, `SameSite=None` ⇒ `Secure`, `Partitioned` ⇒ `Secure`, `__Host-`/`__Secure-` prefix rules, duplicates, separators |
 | `Strict-Transport-Security` | directive grammar, duplicates, required `max-age` — and the preload contract: `preload` ⇒ `includeSubDomains` + `max-age ≥ 31536000` (yes, the numeric comparison happens in the type system) |
+| `Content-Security-Policy` (+ `-Report-Only`) | directive names and casing, duplicates — and source-expression rules: bare keywords (`self` vs `'self'`, the classic), nonce/hash shape (`'nonce-<base64>'`, `sha256/384/512`), `'none'` must be alone, `upgrade-insecure-requests` takes no value, deprecated `block-all-mixed-content`, sandbox flag enum |
+| `Link` | `<URI>` bracketing, parameter grammar, duplicates — `rel` required, `rel=preload` ⇒ `as` with the destination enum, `crossorigin`/`fetchpriority` value enums, MIME-shaped `type` |
+| `ETag` | must be quoted (`"abc"` not `abc` — the classic), `W/` weak prefix casing, forbidden characters in the opaque tag |
 | header names | RFC 9110 token characters |
 | cross-header | `Set-Cookie` + `Cache-Control: public`, `Access-Control-Allow-Credentials: true` + `Allow-Origin: *`, redirects without `Location`, null-body statuses with a body |
 

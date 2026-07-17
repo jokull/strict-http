@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  strictCacheControl,
   strictHeaders,
   strictResponse,
+  strictSetCookie,
   validateHeaderName,
   validateHeaderValue,
 } from '../src/index.js';
@@ -39,6 +41,24 @@ describe('strictHeaders runtime', () => {
     const bad: Record<string, string> = { 'Set-Cookie': 'id=1; SameSite=None' };
     expect(() => strictHeaders(bad)).toThrowError(
       'Set-Cookie: SameSite=None requires Secure — browsers reject SameSite=None cookies without it',
+    );
+  });
+});
+
+describe('granular functions enforce at runtime (the last mile)', () => {
+  it('return valid values unchanged', () => {
+    expect(strictSetCookie('id=1; Secure')).toBe('id=1; Secure');
+    expect(strictCacheControl('private, max-age=60')).toBe('private, max-age=60');
+  });
+
+  it('throw on invalid dynamic strings with the type-level message', () => {
+    const dynamic: string = 'id=1; SameSite=None';
+    expect(() => strictSetCookie(dynamic)).toThrowError(
+      'Set-Cookie: SameSite=None requires Secure — browsers reject SameSite=None cookies without it',
+    );
+    const cc: string = 'no-store, max-age=3600';
+    expect(() => strictCacheControl(cc)).toThrowError(
+      'Cache-Control: "no-store" contradicts "max-age" — no-store forbids caching entirely',
     );
   });
 });

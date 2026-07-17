@@ -6,8 +6,14 @@
 import type { FirstDisallowedChar, TokenChar } from './internal.js';
 import type { CacheControlIssue } from './grammars/cache-control.js';
 import { validateCacheControl } from './grammars/cache-control.runtime.js';
+import type { CspIssue } from './grammars/csp.js';
+import { validateCsp } from './grammars/csp.runtime.js';
+import type { ETagIssue } from './grammars/etag.js';
+import { validateETag } from './grammars/etag.runtime.js';
 import type { HstsIssue } from './grammars/hsts.js';
 import { validateHsts } from './grammars/hsts.runtime.js';
+import type { LinkIssue } from './grammars/link.js';
+import { validateLink } from './grammars/link.runtime.js';
 import type { SetCookieIssue } from './grammars/set-cookie.js';
 import { validateSetCookie } from './grammars/set-cookie.runtime.js';
 import type { ValidationResult } from './grammars/set-cookie.runtime.js';
@@ -26,7 +32,15 @@ export type HeaderValueIssue<Name extends string, Value extends string> =
         ? CacheControlIssue<Value>
         : Lowercase<Name> extends 'strict-transport-security'
           ? HstsIssue<Value>
-          : never;
+          : Lowercase<Name> extends 'etag'
+            ? ETagIssue<Value>
+            : Lowercase<Name> extends 'link'
+              ? LinkIssue<Value>
+              : Lowercase<Name> extends
+                    | 'content-security-policy'
+                    | 'content-security-policy-report-only'
+                ? CspIssue<Value>
+                : never;
 
 /** Header field names are RFC 9110 tokens. */
 export type HeaderNameIssue<Name extends string> =
@@ -43,6 +57,10 @@ const grammars: Record<string, (value: string) => ValidationResult> = {
   'cache-control': validateCacheControl,
   'cdn-cache-control': validateCacheControl,
   'strict-transport-security': validateHsts,
+  etag: validateETag,
+  link: validateLink,
+  'content-security-policy': validateCsp,
+  'content-security-policy-report-only': validateCsp,
 };
 
 /**
