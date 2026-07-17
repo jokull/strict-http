@@ -56,6 +56,7 @@ export type HeaderNameIssue<Name extends string> =
         : `invalid character "${FirstDisallowedChar<Name, TokenChar>}" in header name "${Name}"`;
 
 const grammars: Record<string, (value: string) => ValidationResult> = {
+  cookie: validateCookieHeader,
   'set-cookie': validateSetCookie,
   'cache-control': validateCacheControl,
   'cdn-cache-control': validateCacheControl,

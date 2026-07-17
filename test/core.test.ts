@@ -11,6 +11,11 @@ import {
 describe('runtime validateHeaderValue', () => {
   it('dispatches by lowercased name', () => {
     expect(validateHeaderValue('SET-COOKIE', 'id=1; Secure')).toEqual({ valid: true });
+    expect(validateHeaderValue('Cookie', 'a=1; b=2')).toEqual({ valid: true });
+    expect(validateHeaderValue('Cookie', 'a=1; a=2')).toEqual({
+      valid: false,
+      issue: 'duplicate cookie "a"',
+    });
     expect(validateHeaderValue('set-cookie', 'id=1; SameSite=None')).toEqual({
       valid: false,
       issue: 'SameSite=None requires Secure — browsers reject SameSite=None cookies without it',
