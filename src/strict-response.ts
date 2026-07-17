@@ -114,7 +114,7 @@ export function strictResponse<
       headers,
       ...(auditBody !== undefined ? { body: auditBody } : {}),
     })) {
-      if (finding.rule === 'grammar') continue; // already enforced with a throw
+      if (finding.engine === 'grammar') continue; // already enforced with a throw
       if (auditMode === 'error' && finding.severity === 'error') {
         throw new TypeError(finding.message);
       }

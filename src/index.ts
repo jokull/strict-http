@@ -44,8 +44,8 @@ export type {
 export {
   validateCookieHeader,
   validateSetCookie,
-  type ValidationResult,
 } from './grammars/set-cookie.runtime.js';
+export type { HeaderIssue, Result, ValidationResult } from './result.js';
 export type { ParseSetCookie, SetCookieRecord } from './grammars/set-cookie-parse.js';
 export type {
   CookieInit,
@@ -59,7 +59,15 @@ export type {
   ParseCookieHeader,
   ValidCookieHeader,
 } from './grammars/cookie-header.js';
-export { getCookie, parseCookieHeader, parseSetCookie, serializeSetCookie } from './cookies.js';
+export {
+  getCookie,
+  parseCookieHeader,
+  parseSetCookie,
+  safeParseCookieHeader,
+  safeParseSetCookie,
+  safeSerializeSetCookie,
+  serializeSetCookie,
+} from './cookies.js';
 export { withTypedSetCookie, type WithTypedSetCookie } from './with-typed-set-cookie.js';
 export type { CacheControlIssue, IsValidCacheControl } from './grammars/cache-control.js';
 export { validateCacheControl } from './grammars/cache-control.runtime.js';

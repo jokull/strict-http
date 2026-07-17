@@ -4,11 +4,8 @@
  * Every rule, every message and the first-issue-wins ordering matches the
  * compile-time behavior of `CspIssue<S>` exactly. Dependency-free, ES2022.
  */
-import type { ValidationResult } from './set-cookie.runtime.js';
+import { fail, ok, type ValidationResult } from '../result.js';
 import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
-
-const ok: ValidationResult = { valid: true };
-const fail = (issue: string): ValidationResult => ({ valid: false, issue });
 
 // ── directive taxonomy (mirrors csp.ts) ─────────────────────────────────────
 
@@ -113,55 +110,78 @@ function isBase64ish(s: string): boolean {
   return true;
 }
 
-type DirResult = { kind: 'ok'; key: string } | { kind: 'err'; msg: string };
+/** A carried defect: stable code plus the parity-locked message. */
+type Issue = { code: string; msg: string };
+
+type DirResult = { kind: 'ok'; key: string } | { kind: 'err'; code: string; msg: string };
 
 // ── source-expression validation ────────────────────────────────────────────
 
 /** Mirrors `CheckQuoted<K>` — `k` is the inside of a `'…'` token. */
-function checkQuoted(k: string): string | null {
+function checkQuoted(k: string): Issue | null {
   if (CSP_KEYWORDS.has(k)) return null;
   if (k.startsWith('nonce-')) {
     return isBase64ish(k.slice('nonce-'.length))
       ? null
-      : `invalid nonce "'${k}'" — write "'nonce-<base64>'" with a non-empty base64 value`;
+      : {
+          code: 'invalid-nonce',
+          msg: `invalid nonce "'${k}'" — write "'nonce-<base64>'" with a non-empty base64 value`,
+        };
   }
   for (const algo of ['sha256', 'sha384', 'sha512']) {
     if (k.startsWith(`${algo}-`)) {
       return isBase64ish(k.slice(algo.length + 1))
         ? null
-        : `invalid hash "'${k}'" — write "'${algo}-<base64>'" with a non-empty base64 value`;
+        : {
+            code: 'invalid-hash',
+            msg: `invalid hash "'${k}'" — write "'${algo}-<base64>'" with a non-empty base64 value`,
+          };
     }
   }
   if (k.includes('-')) {
-    return `unknown hash algorithm in "'${k}'" — CSP supports 'nonce-…', 'sha256-…', 'sha384-…' and 'sha512-…'`;
+    return {
+      code: 'unknown-hash-algorithm',
+      msg: `unknown hash algorithm in "'${k}'" — CSP supports 'nonce-…', 'sha256-…', 'sha384-…' and 'sha512-…'`,
+    };
   }
-  return `unknown quoted keyword "'${k}'" — valid CSP keywords are ${QUOTED_KEYWORD_LIST}`;
+  return {
+    code: 'unknown-quoted-keyword',
+    msg: `unknown quoted keyword "'${k}'" — valid CSP keywords are ${QUOTED_KEYWORD_LIST}`,
+  };
 }
 
-/** Mirrors `CheckSource<S, Dir>` — null when acceptable, else the message. */
-function checkSource(s: string, dir: string): string | null {
-  if (s === '') return `extra whitespace in source list of "${dir}"`;
+/** Mirrors `CheckSource<S, Dir>` — null when acceptable, else the issue. */
+function checkSource(s: string, dir: string): Issue | null {
+  if (s === '') {
+    return { code: 'empty-source', msg: `extra whitespace in source list of "${dir}"` };
+  }
   if (CSP_KEYWORDS.has(s)) {
-    return `CSP keywords must be single-quoted — write "'${s}'", not "${s}" (unquoted ${s} is a host name)`;
+    return {
+      code: 'unquoted-keyword',
+      msg: `CSP keywords must be single-quoted — write "'${s}'", not "${s}" (unquoted ${s} is a host name)`,
+    };
   }
   if (s.length >= 2 && s.startsWith("'") && s.endsWith("'")) {
     return checkQuoted(s.slice(1, -1));
   }
   if (s.includes("'")) {
-    return `stray "'" in source "${s}" — CSP keywords use matching single quotes, e.g. "'self'"`;
+    return {
+      code: 'stray-quote',
+      msg: `stray "'" in source "${s}" — CSP keywords use matching single quotes, e.g. "'self'"`,
+    };
   }
   return null;
 }
 
-/** Mirrors `CheckSourceList<Value, Dir>` — null when ok, else the message. */
-function checkSourceList(value: string, dir: string): string | null {
+/** Mirrors `CheckSourceList<Value, Dir>` — null when ok, else the issue. */
+function checkSourceList(value: string, dir: string): Issue | null {
   const sources = value.split(' ');
   for (const src of sources) {
-    const msg = checkSource(src, dir);
-    if (msg !== null) return msg;
+    const issue = checkSource(src, dir);
+    if (issue !== null) return issue;
   }
   if (sources.includes("'none'") && sources.length > 1) {
-    return `"'none'" must be the only source in a directive`;
+    return { code: 'none-not-alone', msg: `"'none'" must be the only source in a directive` };
   }
   return null;
 }
@@ -169,35 +189,48 @@ function checkSourceList(value: string, dir: string): string | null {
 // ── other directive value shapes ────────────────────────────────────────────
 
 /** Mirrors `CheckSandbox<Value>`. */
-function checkSandbox(value: string): string | null {
+function checkSandbox(value: string): Issue | null {
   for (const tok of value.split(' ')) {
-    if (tok === '') return 'extra whitespace in "sandbox" value';
+    if (tok === '') {
+      return { code: 'extra-whitespace', msg: 'extra whitespace in "sandbox" value' };
+    }
     if (!SANDBOX_TOKENS.has(tok)) {
-      return `unknown sandbox flag "${tok}" — expected one of: ${SANDBOX_LIST}`;
+      return {
+        code: 'unknown-sandbox-flag',
+        msg: `unknown sandbox flag "${tok}" — expected one of: ${SANDBOX_LIST}`,
+      };
     }
   }
   return null;
 }
 
 /** Mirrors `TokenListLoose<Value, Dir>`. */
-function tokenListLoose(value: string, dir: string): string | null {
-  if (value.split(' ').includes('')) return `extra whitespace in "${dir}" value`;
+function tokenListLoose(value: string, dir: string): Issue | null {
+  if (value.split(' ').includes('')) {
+    return { code: 'extra-whitespace', msg: `extra whitespace in "${dir}" value` };
+  }
   return null;
 }
 
 /** Mirrors `CheckReportTo<Value>`. */
 function checkReportTo(value: string): DirResult {
-  if (value === '') return { kind: 'err', msg: '"report-to" requires a single token' };
+  if (value === '') {
+    return { kind: 'err', code: 'invalid-report-to', msg: '"report-to" requires a single token' };
+  }
   if (value.includes(' ')) {
-    return { kind: 'err', msg: `"report-to" accepts a single token — got "${value}"` };
+    return {
+      kind: 'err',
+      code: 'invalid-report-to',
+      msg: `"report-to" accepts a single token — got "${value}"`,
+    };
   }
   return { kind: 'ok', key: 'report-to' };
 }
 
 // ── directive dispatch ──────────────────────────────────────────────────────
 
-function wrap(msg: string | null, key: string): DirResult {
-  return msg === null ? { kind: 'ok', key } : { kind: 'err', msg };
+function wrap(issue: Issue | null, key: string): DirResult {
+  return issue === null ? { kind: 'ok', key } : { kind: 'err', code: issue.code, msg: issue.msg };
 }
 
 /** Mirrors `ValidateDirective<C, Value, HasValue>`; `c` is the canonical name. */
@@ -205,12 +238,17 @@ function validateDirective(c: string, value: string, hasValue: boolean): DirResu
   if (c === 'block-all-mixed-content') {
     return {
       kind: 'err',
+      code: 'deprecated-directive',
       msg: '"block-all-mixed-content" is deprecated — use "upgrade-insecure-requests"',
     };
   }
   if (c === 'upgrade-insecure-requests') {
     return hasValue
-      ? { kind: 'err', msg: `"upgrade-insecure-requests" takes no value — got "${value}"` }
+      ? {
+          kind: 'err',
+          code: 'takes-no-value',
+          msg: `"upgrade-insecure-requests" takes no value — got "${value}"`,
+        }
       : { kind: 'ok', key: c };
   }
   if (c === 'sandbox') {
@@ -219,7 +257,7 @@ function validateDirective(c: string, value: string, hasValue: boolean): DirResu
   if (c === 'report-uri') {
     return hasValue
       ? wrap(tokenListLoose(value, 'report-uri'), c)
-      : { kind: 'err', msg: '"report-uri" requires at least one URI' };
+      : { kind: 'err', code: 'requires-value', msg: '"report-uri" requires at least one URI' };
   }
   if (c === 'report-to') {
     return checkReportTo(value);
@@ -229,6 +267,7 @@ function validateDirective(c: string, value: string, hasValue: boolean): DirResu
       ? { kind: 'ok', key: c }
       : {
           kind: 'err',
+          code: 'invalid-trusted-types-for',
           msg: `"require-trusted-types-for" must be "'script'" (quoted) — got "${value}"`,
         };
   }
@@ -245,12 +284,14 @@ function dispatchName(name: string, value: string, hasValue: boolean): DirResult
   if (!CANONICAL_DIRECTIVES.has(canonical)) {
     return {
       kind: 'err',
+      code: 'unknown-directive',
       msg: `unknown directive "${name}" — expected a fetch directive (${FETCH_DIRECTIVE_LIST}) or one of: ${OTHER_DIRECTIVE_LIST}`,
     };
   }
   if (canonical !== name) {
     return {
       kind: 'err',
+      code: 'canonical-casing',
       msg: `directive names use canonical (lowercase) casing — write "${canonical}", not "${name}"`,
     };
   }
@@ -268,9 +309,15 @@ function checkDirective(d: string): DirResult {
 
 /** Mirrors `HeadResult<Head>`. */
 function headResult(head: string): DirResult {
-  if (head === '') return { kind: 'err', msg: 'empty directive — remove the leading ";"' };
+  if (head === '') {
+    return { kind: 'err', code: 'empty-piece', msg: 'empty directive — remove the leading ";"' };
+  }
   if (head.startsWith(' ')) {
-    return { kind: 'err', msg: `unexpected leading whitespace in "${head}"` };
+    return {
+      kind: 'err',
+      code: 'extra-whitespace',
+      msg: `unexpected leading whitespace in "${head}"`,
+    };
   }
   return checkDirective(head);
 }
@@ -279,18 +326,24 @@ function headResult(head: string): DirResult {
 function tailPieceResult(piece: string): DirResult {
   if (piece.startsWith(' ')) {
     const d = piece.slice(1);
-    if (d === '') return { kind: 'err', msg: 'empty directive — remove the stray ";"' };
+    if (d === '') {
+      return { kind: 'err', code: 'empty-piece', msg: 'empty directive — remove the stray ";"' };
+    }
     if (d.startsWith(' ')) {
       return {
         kind: 'err',
+        code: 'extra-whitespace',
         msg: `directives are separated by exactly "; " (one space) — extra whitespace before "${d}"`,
       };
     }
     return checkDirective(d);
   }
-  if (piece === '') return { kind: 'err', msg: 'empty directive — remove the doubled ";"' };
+  if (piece === '') {
+    return { kind: 'err', code: 'empty-piece', msg: 'empty directive — remove the doubled ";"' };
+  }
   return {
     kind: 'err',
+    code: 'bad-separator',
     msg: `directives are separated by "; " (semicolon + space) — found ";${piece}"`,
   };
 }
@@ -302,8 +355,10 @@ function tailPieceResult(piece: string): DirResult {
  * (or -Report-Only) value and returns the first problem found.
  */
 export function validateCsp(value: string): ValidationResult {
-  if (hasCtl(value)) return fail(CTL_MESSAGE);
-  if (value === '') return fail('Content-Security-Policy must contain at least one directive');
+  if (hasCtl(value)) return fail('control-character', CTL_MESSAGE);
+  if (value === '') {
+    return fail('empty-value', 'Content-Security-Policy must contain at least one directive');
+  }
 
   // SplitSemi<S>: split on every ";".
   const pieces = value.split(';');
@@ -311,13 +366,13 @@ export function validateCsp(value: string): ValidationResult {
   const tail = pieces.slice(1);
 
   const headRes = headResult(head);
-  if (headRes.kind === 'err') return fail(headRes.msg);
+  if (headRes.kind === 'err') return fail(headRes.code, headRes.msg);
 
   const seen = new Set<string>([headRes.key]);
   for (const piece of tail) {
     const res = tailPieceResult(piece);
-    if (res.kind === 'err') return fail(res.msg);
-    if (seen.has(res.key)) return fail(`duplicate directive "${res.key}"`);
+    if (res.kind === 'err') return fail(res.code, res.msg);
+    if (seen.has(res.key)) return fail('duplicate-directive', `duplicate directive "${res.key}"`);
     seen.add(res.key);
   }
   return ok;

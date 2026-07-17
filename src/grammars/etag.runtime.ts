@@ -7,10 +7,10 @@
  */
 
 import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
-import type { ValidationResult } from './set-cookie.runtime.js';
+import { fail, ok, type ValidationResult } from '../result.js';
 
-const ok: ValidationResult = { valid: true };
-const fail = (issue: string): ValidationResult => ({ valid: false, issue });
+/** A carried defect: stable code plus the parity-locked message. */
+type Issue = { code: string; msg: string };
 
 /**
  * Needle order matches the type-level `FirstBadEtagChar` union: DQUOTE, space,
@@ -19,18 +19,21 @@ const fail = (issue: string): ValidationResult => ({ valid: false, issue });
  */
 const FORBIDDEN_ETAG_CHARS = ['"', ' ', ','];
 
-/** Mirrors `CheckOpaqueInner<Inner>`: null when clean, else the message. */
-function checkOpaqueInner(inner: string): string | null {
+/** Mirrors `CheckOpaqueInner<Inner>`: null when clean, else the issue. */
+function checkOpaqueInner(inner: string): Issue | null {
   for (const needle of FORBIDDEN_ETAG_CHARS) {
     if (inner.includes(needle)) {
-      return `invalid character "${needle}" in ETag opaque-tag — etagc forbids DQUOTE, whitespace and comma (RFC 9110)`;
+      return {
+        code: 'invalid-etag-character',
+        msg: `invalid character "${needle}" in ETag opaque-tag — etagc forbids DQUOTE, whitespace and comma (RFC 9110)`,
+      };
     }
   }
   return null;
 }
 
-/** Mirrors `CheckOpaque<V>`: null when a valid opaque-tag, else the message. */
-function checkOpaque(v: string): string | null {
+/** Mirrors `CheckOpaque<V>`: null when a valid opaque-tag, else the issue. */
+function checkOpaque(v: string): Issue | null {
   const startsWithQuote = v.startsWith('"');
   const endsWithQuote = v.endsWith('"');
   // A full opaque-tag: DQUOTE *etagc DQUOTE, length >= 2 (`""` is legal).
@@ -38,32 +41,36 @@ function checkOpaque(v: string): string | null {
     return checkOpaqueInner(v.slice(1, -1));
   }
   if (startsWithQuote) {
-    return `ETag "${v}" is missing its closing DQUOTE`;
+    return { code: 'missing-closing-quote', msg: `ETag "${v}" is missing its closing DQUOTE` };
   }
   if (endsWithQuote) {
-    return `ETag "${v}" is missing its opening DQUOTE`;
+    return { code: 'missing-opening-quote', msg: `ETag "${v}" is missing its opening DQUOTE` };
   }
-  return `ETag values must be quoted — write "${v}" (RFC 9110 entity-tag)`;
+  return {
+    code: 'unquoted-etag',
+    msg: `ETag values must be quoted — write "${v}" (RFC 9110 entity-tag)`,
+  };
 }
 
 /**
  * Runtime equivalent of `ETagIssue<S>` — validates an ETag header value and
- * returns the first problem found (or `{ valid: true }`).
+ * returns the first problem found (or `{ ok: true }`).
  */
 export function validateETag(value: string): ValidationResult {
-  if (hasCtl(value)) return fail(CTL_MESSAGE);
-  if (value === '') return fail('ETag must not be empty');
+  if (hasCtl(value)) return fail('control-character', CTL_MESSAGE);
+  if (value === '') return fail('empty-value', 'ETag must not be empty');
 
   if (value.startsWith('w/')) {
     const rest = value.slice('w/'.length);
     return fail(
+      'weak-prefix-casing',
       `the weak indicator must be uppercase "W/" — write "W/${rest}", not "w/${rest}"`,
     );
   }
 
   const opaque = value.startsWith('W/') ? value.slice('W/'.length) : value;
   const issue = checkOpaque(opaque);
-  if (issue !== null) return fail(issue);
+  if (issue !== null) return fail(issue.code, issue.msg);
 
   return ok;
 }

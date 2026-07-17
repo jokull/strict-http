@@ -3,10 +3,14 @@ import { validateVary } from '../src/grammars/vary.runtime.js';
 
 function issue(value: string): string | null {
   const r = validateVary(value);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
+}
+function code(value: string): string | null {
+  const r = validateVary(value);
+  return r.ok ? null : r.error.code;
 }
 function isValid(value: string): boolean {
-  return validateVary(value).valid;
+  return validateVary(value).ok;
 }
 
 describe('validateVary — accepts valid values', () => {
@@ -52,6 +56,23 @@ describe('validateVary — rejects invalid values', () => {
       'value must not contain control characters — header-injection risk',
     );
   });
+});
+
+describe('error codes are stable', () => {
+  const cases: Array<[string, string]> = [
+    ['Accept\r\n', 'control-character'],
+    ['', 'empty-value'],
+    ['*, Accept', 'wildcard-not-alone'],
+    ['Accept,Accept-Language', 'bad-separator'],
+    ['Accept, accept', 'duplicate-header-name'],
+    ['Accept, foo/bar', 'invalid-header-name-character'],
+  ];
+
+  for (const [input, expected] of cases) {
+    it(`code for ${JSON.stringify(input)} is ${expected}`, () => {
+      expect(code(input)).toBe(expected);
+    });
+  }
 });
 
 /**

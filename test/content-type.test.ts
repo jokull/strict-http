@@ -3,10 +3,14 @@ import { validateContentType } from '../src/grammars/content-type.runtime.js';
 
 function issue(value: string): string | null {
   const r = validateContentType(value);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
+}
+function code(value: string): string | null {
+  const r = validateContentType(value);
+  return r.ok ? null : r.error.code;
 }
 function isValid(value: string): boolean {
-  return validateContentType(value).valid;
+  return validateContentType(value).ok;
 }
 
 describe('validateContentType — accepts valid values', () => {
@@ -63,6 +67,25 @@ describe('validateContentType — rejects invalid values', () => {
       'value must not contain control characters — header-injection risk',
     );
   });
+});
+
+describe('error codes are stable', () => {
+  const cases: Array<[string, string]> = [
+    ['text/html\r\n', 'control-character'],
+    ['', 'empty-value'],
+    ['text', 'invalid-media-type'],
+    ['Text/HTML', 'media-type-casing'],
+    ['text/html; charset=UTF-8', 'charset-casing'],
+    ['text/html; foo=bar', 'unknown-parameter'],
+    ['text/html; charset', 'requires-value'],
+    ['text/html;charset=utf-8', 'bad-separator'],
+  ];
+
+  for (const [input, expected] of cases) {
+    it(`code for ${JSON.stringify(input)} is ${expected}`, () => {
+      expect(code(input)).toBe(expected);
+    });
+  }
 });
 
 /**

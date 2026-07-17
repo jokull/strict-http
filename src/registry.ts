@@ -46,7 +46,7 @@ import type { VaryIssue } from './grammars/vary.js';
 import { validateVary } from './grammars/vary.runtime.js';
 import type { SetCookieIssue } from './grammars/set-cookie.js';
 import { validateCookieHeader, validateSetCookie } from './grammars/set-cookie.runtime.js';
-import type { ValidationResult } from './grammars/set-cookie.runtime.js';
+import { fail, ok, type ValidationResult } from './result.js';
 
 /**
  * The first problem in header Name's Value, or never when the value is valid
@@ -136,20 +136,23 @@ const grammars: Record<string, (value: string) => ValidationResult> = {
  * registered grammar. Headers without a grammar always pass.
  */
 export function validateHeaderValue(name: string, value: string): ValidationResult {
-  if (hasCtl(value, true)) return { valid: false, issue: CTL_MESSAGE };
+  if (hasCtl(value, true)) return fail('control-character', CTL_MESSAGE);
   const grammar = grammars[name.toLowerCase()];
-  return grammar ? grammar(value) : { valid: true };
+  return grammar ? grammar(value) : ok;
 }
 
 const TOKEN = /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/;
 
 /** Runtime mirror of HeaderNameIssue. */
 export function validateHeaderName(name: string): ValidationResult {
-  if (name === '') return { valid: false, issue: 'header name must not be empty' };
+  if (name === '') return fail('empty-header-name', 'header name must not be empty');
   for (const ch of name) {
     if (!TOKEN.test(ch)) {
-      return { valid: false, issue: `invalid character "${ch}" in header name "${name}"` };
+      return fail(
+        'invalid-header-name-character',
+        `invalid character "${ch}" in header name "${name}"`,
+      );
     }
   }
-  return { valid: true };
+  return ok;
 }

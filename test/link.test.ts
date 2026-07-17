@@ -3,68 +3,73 @@ import { validateLink } from '../src/grammars/link.runtime.js';
 
 const issue = (v: string): string | null => {
   const r = validateLink(v);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
+};
+
+const code = (v: string): string | null => {
+  const r = validateLink(v);
+  return r.ok ? null : r.error.code;
 };
 
 describe('validateLink — valid values', () => {
   it('accepts preload with a destination', () => {
-    expect(validateLink('</style.css>; rel=preload; as=style')).toEqual({ valid: true });
-    expect(validateLink('</app.js>; rel=preload; as=script')).toEqual({ valid: true });
+    expect(validateLink('</style.css>; rel=preload; as=style')).toEqual({ ok: true });
+    expect(validateLink('</app.js>; rel=preload; as=script')).toEqual({ ok: true });
     expect(validateLink('</img.avif>; rel=preload; as=image; fetchpriority=high')).toEqual({
-      valid: true,
+      ok: true,
     });
   });
 
   it('accepts modulepreload (not treated as preload)', () => {
     expect(validateLink('</a.js>; rel=modulepreload; as=script; crossorigin')).toEqual({
-      valid: true,
+      ok: true,
     });
   });
 
   it('accepts relations that do not require a destination', () => {
-    expect(validateLink('</next>; rel=next')).toEqual({ valid: true });
-    expect(validateLink('</prev>; rel=prev')).toEqual({ valid: true });
-    expect(validateLink('<https://cdn.example.com>; rel=preconnect')).toEqual({ valid: true });
-    expect(validateLink('</a>; rel=dns-prefetch')).toEqual({ valid: true });
-    expect(validateLink('</style.css>; rel=stylesheet')).toEqual({ valid: true });
+    expect(validateLink('</next>; rel=next')).toEqual({ ok: true });
+    expect(validateLink('</prev>; rel=prev')).toEqual({ ok: true });
+    expect(validateLink('<https://cdn.example.com>; rel=preconnect')).toEqual({ ok: true });
+    expect(validateLink('</a>; rel=dns-prefetch')).toEqual({ ok: true });
+    expect(validateLink('</style.css>; rel=stylesheet')).toEqual({ ok: true });
   });
 
   it('accepts a quoted multi-relation value', () => {
-    expect(validateLink('</x>; rel="preload prefetch"; as=image')).toEqual({ valid: true });
+    expect(validateLink('</x>; rel="preload prefetch"; as=image')).toEqual({ ok: true });
   });
 
   it('accepts crossorigin as a flag or with a value', () => {
     expect(validateLink('</font.woff2>; rel=preload; as=font; crossorigin')).toEqual({
-      valid: true,
+      ok: true,
     });
     expect(validateLink('</font.woff2>; rel=preload; as=font; crossorigin=anonymous')).toEqual({
-      valid: true,
+      ok: true,
     });
     expect(
       validateLink('</font.woff2>; rel=preload; as=font; crossorigin=use-credentials'),
-    ).toEqual({ valid: true });
+    ).toEqual({ ok: true });
   });
 
   it('accepts type and freeform pass-through parameters', () => {
     expect(validateLink('</a.css>; rel=preload; as=style; type=text/css')).toEqual({
-      valid: true,
+      ok: true,
     });
     expect(
       validateLink('</feed>; rel=alternate; type=application/rss+xml; title=My Feed'),
-    ).toEqual({ valid: true });
-    expect(validateLink('</a.css>; rel=preload; as=style; nopush')).toEqual({ valid: true });
+    ).toEqual({ ok: true });
+    expect(validateLink('</a.css>; rel=preload; as=style; nopush')).toEqual({ ok: true });
   });
 
   it('accepts multiple comma-separated link-values', () => {
     expect(
       validateLink('</a.css>; rel=preload; as=style, </b.js>; rel=preload; as=script'),
-    ).toEqual({ valid: true });
+    ).toEqual({ ok: true });
   });
 
   it('passes wide/dynamic strings unchecked semantics still validate', () => {
     // sanity: a plainly valid dynamic value validates true
     const dynamic: string = '</z.css>; rel=preload; as=style';
-    expect(validateLink(dynamic)).toEqual({ valid: true });
+    expect(validateLink(dynamic)).toEqual({ ok: true });
   });
 });
 
@@ -207,18 +212,37 @@ describe('validateLink — control characters (header-injection screen)', () => 
   const CTL = 'value must not contain control characters — header-injection risk';
 
   it('rejects CR/LF, NUL and tab before any other rule', () => {
-    expect(validateLink('</a.css>; rel=preload; as=style\r\nX: y')).toEqual({
-      valid: false,
-      issue: CTL,
+    expect(validateLink('</a.css>; rel=preload; as=style\r\nX: y')).toMatchObject({
+      ok: false,
+      error: { message: CTL },
     });
-    expect(validateLink('</a.css>; rel=preload; as=style ')).toEqual({
-      valid: false,
-      issue: CTL,
+    expect(validateLink('</a.css>; rel=preload; as=style ')).toMatchObject({
+      ok: false,
+      error: { message: CTL },
     });
-    expect(validateLink('</a.css>; rel=preload; as=style\t')).toEqual({
-      valid: false,
-      issue: CTL,
+    expect(validateLink('</a.css>; rel=preload; as=style\t')).toMatchObject({
+      ok: false,
+      error: { message: CTL },
     });
+  });
+});
+
+// ── stable programmatic codes (never appear in compiler output) ─────────────
+
+describe('error codes are stable', () => {
+  const cases: Array<[string, string]> = [
+    ['</a.css>; rel=preload; as=style\r\nX: y', 'control-character'],
+    ['style.css; rel=preload; as=style', 'missing-bracket'],
+    ['</style.css>; rel=preload', 'preload-requires-as'],
+    ['</a.css>; as=style', 'missing-rel'],
+    ['</style.css>; rel=preload; as=stylesheet', 'invalid-as'],
+    ['</a.css>; rel=preload; as=style; foo=bar', 'unknown-parameter'],
+    ['</a.css>; rel=preload; as=style; as=script', 'duplicate-parameter'],
+    ['</a.css>; rel=Preload', 'invalid-relation-character'],
+  ];
+
+  it.each(cases)('validateLink(%j).error.code === %j', (input, expected) => {
+    expect(code(input)).toBe(expected);
   });
 });
 

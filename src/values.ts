@@ -30,12 +30,12 @@ import type { VaryIssue } from './grammars/vary.js';
 import { validateVary } from './grammars/vary.runtime.js';
 import type { SetCookieIssue } from './grammars/set-cookie.js';
 import { validateSetCookie } from './grammars/set-cookie.runtime.js';
-import type { ValidationResult } from './grammars/set-cookie.runtime.js';
+import type { ValidationResult } from './result.js';
 
 type Checked<S extends string, Issue> = [Issue] extends [never] ? S : `✗ ${Issue & string}`;
 
 function enforce(header: string, result: ValidationResult): void {
-  if (!result.valid) throw new TypeError(`${header}: ${result.issue}`);
+  if (!result.ok) throw new TypeError(`${header}: ${result.error.message}`);
 }
 
 /** Validated identity for a Set-Cookie header value. */

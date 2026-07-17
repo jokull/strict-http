@@ -8,10 +8,7 @@
  */
 
 import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
-import type { ValidationResult } from './set-cookie.runtime.js';
-
-const ok: ValidationResult = { valid: true };
-const fail = (issue: string): ValidationResult => ({ valid: false, issue });
+import { fail, ok, type ValidationResult } from '../result.js';
 
 // ── character primitives ────────────────────────────────────────────────────
 
@@ -107,17 +104,21 @@ function isImfFixdate(d: string): boolean {
 
 /**
  * Runtime equivalent of `RetryAfterIssue<S>` — validates a Retry-After header
- * value and returns the first problem found (or `{ valid: true }`).
+ * value and returns the first problem found (or `{ ok: true }`).
  */
 export function validateRetryAfter(value: string): ValidationResult {
-  if (hasCtl(value)) return fail(CTL_MESSAGE);
-  if (value === '') return fail('Retry-After must be delta-seconds or an IMF-fixdate');
+  if (hasCtl(value)) return fail('control-character', CTL_MESSAGE);
+  if (value === '') return fail('empty-value', 'Retry-After must be delta-seconds or an IMF-fixdate');
   if (isAllDigits(value)) return ok;
   if (startsWithDigit(value)) {
-    return fail(`Retry-After delta-seconds must be a non-negative integer — got "${value}"`);
+    return fail(
+      'invalid-delta-seconds',
+      `Retry-After delta-seconds must be a non-negative integer — got "${value}"`,
+    );
   }
   if (isImfFixdate(value)) return ok;
   return fail(
+    'invalid-retry-after',
     `Retry-After must be delta-seconds (e.g. "120") or an IMF-fixdate like "Wed, 21 Oct 2026 07:28:00 GMT" — got "${value}"`,
   );
 }

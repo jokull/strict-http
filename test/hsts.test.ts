@@ -4,10 +4,14 @@ import { validateHsts } from '../src/grammars/hsts.runtime.js';
 /** Small helpers for terse assertions. */
 function issue(value: string): string | null {
   const r = validateHsts(value);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
+}
+function code(value: string): string | null {
+  const r = validateHsts(value);
+  return r.ok ? null : r.error.code;
 }
 function isValid(value: string): boolean {
-  return validateHsts(value).valid;
+  return validateHsts(value).ok;
 }
 
 describe('validateHsts — accepts valid values', () => {
@@ -188,4 +192,39 @@ describe('validateHsts — type/runtime message parity', () => {
     // 9 digits → always above the 8-digit threshold → accepted
     expect(isValid('max-age=100000000; includeSubDomains; preload')).toBe(true);
   });
+});
+
+/**
+ * Codes are the stable, runtime-only enrichment on the new Result shape. Unlike
+ * `error.message` (parity-locked to the type level), `error.code` is pinned only
+ * here — a rename is a breaking change for programmatic consumers.
+ */
+describe('validateHsts — error codes are stable', () => {
+  const cases: Array<{ input: string; expected: string }> = [
+    { input: 'max-age=0\r\nX: y', expected: 'control-character' },
+    {
+      input: 'max-age=31536000; preload',
+      expected: 'preload-requires-includesubdomains',
+    },
+    {
+      input: 'max-age=31535999; includeSubDomains; preload',
+      expected: 'preload-requires-year',
+    },
+    { input: 'includeSubDomains', expected: 'missing-max-age' },
+    { input: 'max-age=-1', expected: 'invalid-max-age' },
+    { input: 'max-age=31536000; foo', expected: 'unknown-directive' },
+    {
+      input: 'max-age=31536000; includesubdomains',
+      expected: 'canonical-casing',
+    },
+    { input: 'max-age=1; max-age=2', expected: 'duplicate-directive' },
+    { input: 'max-age=100;preload', expected: 'bad-separator' },
+    { input: '', expected: 'empty-value' },
+  ];
+
+  for (const { input, expected } of cases) {
+    it(`pins the code for ${JSON.stringify(input)}`, () => {
+      expect(code(input)).toBe(expected);
+    });
+  }
 });

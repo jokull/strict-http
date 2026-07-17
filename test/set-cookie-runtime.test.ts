@@ -4,81 +4,88 @@ import { validateCookieHeader, validateSetCookie } from '../src/index.js';
 /** Assert a cookie is rejected with an exact message. */
 function issue(cookie: string): string {
   const r = validateSetCookie(cookie);
-  expect(r.valid).toBe(false);
-  return r.valid ? '' : r.issue;
+  expect(r.ok).toBe(false);
+  return r.ok ? '' : r.error.message;
 }
 
 function headerIssue(header: string): string {
   const r = validateCookieHeader(header);
-  expect(r.valid).toBe(false);
-  return r.valid ? '' : r.issue;
+  expect(r.ok).toBe(false);
+  return r.ok ? '' : r.error.message;
+}
+
+/** The runtime error code for a rejected cookie (empty string if it passed). */
+function code(cookie: string): string {
+  const r = validateSetCookie(cookie);
+  expect(r.ok).toBe(false);
+  return r.ok ? '' : r.error.code;
 }
 
 describe('validateSetCookie — valid cases', () => {
   it('accepts a bare name=value pair', () => {
-    expect(validateSetCookie('id=abc123')).toEqual({ valid: true });
+    expect(validateSetCookie('id=abc123')).toEqual({ ok: true });
   });
 
   it('accepts an empty value', () => {
-    expect(validateSetCookie('id=')).toEqual({ valid: true });
+    expect(validateSetCookie('id=')).toEqual({ ok: true });
   });
 
   it('accepts a quoted value', () => {
-    expect(validateSetCookie('id="hello"')).toEqual({ valid: true });
+    expect(validateSetCookie('id="hello"')).toEqual({ ok: true });
   });
 
   it('accepts token special characters in the name', () => {
-    expect(validateSetCookie("my.cookie_name!#$%&'*+-.^_`|~=v")).toEqual({ valid: true });
+    expect(validateSetCookie("my.cookie_name!#$%&'*+-.^_`|~=v")).toEqual({ ok: true });
   });
 
   it('accepts the boolean flags', () => {
-    expect(validateSetCookie('id=a; Secure; HttpOnly; Partitioned')).toEqual({ valid: true });
+    expect(validateSetCookie('id=a; Secure; HttpOnly; Partitioned')).toEqual({ ok: true });
   });
 
   it('accepts a valid IMF-fixdate Expires', () => {
     expect(validateSetCookie('id=a; Expires=Wed, 21 Oct 2026 07:28:00 GMT')).toEqual({
-      valid: true,
+      ok: true,
     });
   });
 
   it('accepts every weekday and month', () => {
     expect(validateSetCookie('id=a; Expires=Sun, 01 Jan 2000 00:00:00 GMT')).toEqual({
-      valid: true,
+      ok: true,
     });
     expect(validateSetCookie('id=a; Expires=Fri, 31 Dec 1999 23:59:59 GMT')).toEqual({
-      valid: true,
+      ok: true,
     });
   });
 
   it('accepts positive, negative and zero Max-Age', () => {
-    expect(validateSetCookie('id=a; Max-Age=3600')).toEqual({ valid: true });
-    expect(validateSetCookie('id=a; Max-Age=-1')).toEqual({ valid: true });
-    expect(validateSetCookie('id=a; Max-Age=0')).toEqual({ valid: true });
+    expect(validateSetCookie('id=a; Max-Age=3600')).toEqual({ ok: true });
+    expect(validateSetCookie('id=a; Max-Age=-1')).toEqual({ ok: true });
+    expect(validateSetCookie('id=a; Max-Age=0')).toEqual({ ok: true });
   });
 
   it('accepts a valid Domain and Path', () => {
-    expect(validateSetCookie('id=a; Domain=example.com; Path=/foo/bar')).toEqual({ valid: true });
+    expect(validateSetCookie('id=a; Domain=example.com; Path=/foo/bar')).toEqual({ ok: true });
   });
 
   it('accepts SameSite and Priority values', () => {
-    expect(validateSetCookie('id=a; SameSite=Strict')).toEqual({ valid: true });
-    expect(validateSetCookie('id=a; SameSite=Lax')).toEqual({ valid: true });
-    expect(validateSetCookie('id=a; SameSite=None; Secure')).toEqual({ valid: true });
-    expect(validateSetCookie('id=a; Priority=Low')).toEqual({ valid: true });
-    expect(validateSetCookie('id=a; Priority=Medium')).toEqual({ valid: true });
-    expect(validateSetCookie('id=a; Priority=High')).toEqual({ valid: true });
+    expect(validateSetCookie('id=a; SameSite=Strict')).toEqual({ ok: true });
+    expect(validateSetCookie('id=a; SameSite=Lax')).toEqual({ ok: true });
+    expect(validateSetCookie('id=a; SameSite=None; Secure')).toEqual({ ok: true });
+    expect(validateSetCookie('id=a; Priority=Low')).toEqual({ ok: true });
+    expect(validateSetCookie('id=a; Priority=Medium')).toEqual({ ok: true });
+    expect(validateSetCookie('id=a; Priority=High')).toEqual({ ok: true });
   });
 
   it('accepts a well-formed __Host- cookie', () => {
-    expect(validateSetCookie('__Host-id=a; Secure; Path=/')).toEqual({ valid: true });
+    expect(validateSetCookie('__Host-id=a; Secure; Path=/')).toEqual({ ok: true });
   });
 
   it('accepts a well-formed __Secure- cookie', () => {
-    expect(validateSetCookie('__Secure-id=a; Secure')).toEqual({ valid: true });
+    expect(validateSetCookie('__Secure-id=a; Secure')).toEqual({ ok: true });
   });
 
   it('accepts Partitioned together with Secure', () => {
-    expect(validateSetCookie('id=a; Secure; Partitioned')).toEqual({ valid: true });
+    expect(validateSetCookie('id=a; Secure; Partitioned')).toEqual({ ok: true });
   });
 });
 
@@ -273,8 +280,8 @@ describe('validateSetCookie — cross checks', () => {
 
 describe('validateCookieHeader', () => {
   it('accepts well-formed header pairs', () => {
-    expect(validateCookieHeader('session=abc; theme=dark')).toEqual({ valid: true });
-    expect(validateCookieHeader('only=one')).toEqual({ valid: true });
+    expect(validateCookieHeader('session=abc; theme=dark')).toEqual({ ok: true });
+    expect(validateCookieHeader('only=one')).toEqual({ ok: true });
   });
 
   it('rejects a pair with no "="', () => {
@@ -340,7 +347,39 @@ describe('parity with the type-level SetCookieIssue<S>', () => {
 
   for (const [input, expected] of cases) {
     it(`matches for ${JSON.stringify(input)}`, () => {
-      expect(validateSetCookie(input)).toEqual({ valid: false, issue: expected });
+      expect(validateSetCookie(input)).toMatchObject({ ok: false, error: { message: expected } });
     });
   }
+});
+
+describe('error codes are stable', () => {
+  // Pins the runtime-only `error.code` (never part of the type-level parity
+  // surface) so downstream branching/telemetry can rely on these ids.
+  const cases: Array<[string, string]> = [
+    ['id=a\r\nX: y', 'control-character'], // CTL screen
+    ['idvalue', 'missing-equals'],
+    ['=abc', 'empty-name'],
+    ['na me=v', 'invalid-name-character'],
+    ['id=a b', 'invalid-value-character'],
+    ['id=a;Secure', 'bad-separator'],
+    ['id=a; Foo=bar', 'unknown-attribute'],
+    ['id=a; secure', 'canonical-casing'], // casing code
+    ['id=a; Max-Age=1.5', 'invalid-max-age'],
+    ['id=a; Secure; Secure', 'duplicate-attribute'], // duplicate code
+    ['id=a; SameSite=None', 'samesite-none-requires-secure'], // cross-check code
+    ['__Host-id=a; Secure', 'host-prefix-requires-root-path'],
+    ['a=1; a=2', 'duplicate-cookie'], // via validateCookieHeader below
+  ];
+
+  for (const [input, expected] of cases.slice(0, -1)) {
+    it(`codes ${JSON.stringify(input)} as ${expected}`, () => {
+      expect(code(input)).toBe(expected);
+    });
+  }
+
+  it('codes a duplicate cookie header as duplicate-cookie', () => {
+    const r = validateCookieHeader('a=1; a=2');
+    expect(r.ok).toBe(false);
+    expect(r.ok ? '' : r.error.code).toBe('duplicate-cookie');
+  });
 });

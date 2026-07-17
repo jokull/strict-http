@@ -7,11 +7,12 @@
  */
 
 import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
+import { fail, ok, type ValidationResult } from '../result.js';
 
-export type ValidationResult = { valid: true } | { valid: false; issue: string };
+export type { ValidationResult } from '../result.js';
 
-const ok: ValidationResult = { valid: true };
-const fail = (issue: string): ValidationResult => ({ valid: false, issue });
+/** A rule violation: a stable code paired with its parity-locked message. */
+type Issue = { code: string; message: string };
 
 // ── character primitives ────────────────────────────────────────────────────
 
@@ -149,12 +150,15 @@ function isCookieDate(d: string): boolean {
 
 // ── name / value ────────────────────────────────────────────────────────────
 
-/** Mirrors `CheckName<Name>`: null when ok, else the message. */
-function checkName(name: string): string | null {
-  if (name === '') return 'cookie name must not be empty';
+/** Mirrors `CheckName<Name>`: null when ok, else the issue. */
+function checkName(name: string): Issue | null {
+  if (name === '') return { code: 'empty-name', message: 'cookie name must not be empty' };
   const bad = firstDisallowed(name, isTokenChar);
   if (bad === null) return null;
-  return `invalid character "${bad}" in cookie name "${name}" — names are RFC 2616 tokens (letters, digits and ! # $ % & ' * + - . ^ _ \` | ~)`;
+  return {
+    code: 'invalid-name-character',
+    message: `invalid character "${bad}" in cookie name "${name}" — names are RFC 2616 tokens (letters, digits and ! # $ % & ' * + - . ^ _ \` | ~)`,
+  };
 }
 
 /**
@@ -164,12 +168,15 @@ function checkName(name: string): string | null {
  */
 const FORBIDDEN_VALUE_CHARS = [' ', '"', ',', ';', '\\'];
 
-/** Mirrors `CheckValue<Value, Name>`: null when ok, else the message. */
-function checkValue(value: string, name: string): string | null {
+/** Mirrors `CheckValue<Value, Name>`: null when ok, else the issue. */
+function checkValue(value: string, name: string): Issue | null {
   const inner = unquote(value);
   for (const needle of FORBIDDEN_VALUE_CHARS) {
     if (inner.includes(needle)) {
-      return `invalid character "${needle}" in the value of cookie "${name}" — whitespace, DQUOTE, comma, semicolon and backslash must be percent-encoded (RFC 6265 cookie-octet)`;
+      return {
+        code: 'invalid-value-character',
+        message: `invalid character "${needle}" in the value of cookie "${name}" — whitespace, DQUOTE, comma, semicolon and backslash must be percent-encoded (RFC 6265 cookie-octet)`,
+      };
     }
   }
   return null;
@@ -198,7 +205,7 @@ function rawKeyOf(a: string): string {
 }
 
 type AttrOk = { kind: 'ok'; key: string };
-type AttrErr = { kind: 'err'; msg: string };
+type AttrErr = { kind: 'err'; code: string; msg: string };
 type AttrResult = AttrOk | AttrErr;
 
 /** Mirrors `UnknownAttr<A>`. */
@@ -208,6 +215,7 @@ function unknownAttr(a: string): AttrErr {
   if (canonical === undefined) {
     return {
       kind: 'err',
+      code: 'unknown-attribute',
       msg: `unknown attribute "${a}" — expected Expires, Max-Age, Domain, Path, Secure, HttpOnly, SameSite, Priority or Partitioned`,
     };
   }
@@ -215,23 +223,30 @@ function unknownAttr(a: string): AttrErr {
     if (BOOLEAN_FLAGS.has(canonical)) {
       return {
         kind: 'err',
+        code: 'flag-takes-no-value',
         msg: `"${canonical}" is a boolean flag and takes no value — write just "${canonical}"`,
       };
     }
-    return { kind: 'err', msg: `"${canonical}" requires a value — write "${canonical}=…"` };
+    return {
+      kind: 'err',
+      code: 'requires-value',
+      msg: `"${canonical}" requires a value — write "${canonical}=…"`,
+    };
   }
   return {
     kind: 'err',
+    code: 'canonical-casing',
     msg: `attribute names use canonical casing — write "${canonical}", not "${rawKey}"`,
   };
 }
 
 /** Mirrors `CheckDomain<D>`. */
 function checkDomain(d: string): AttrResult {
-  if (d === '') return { kind: 'err', msg: 'Domain must not be empty' };
+  if (d === '') return { kind: 'err', code: 'empty-domain', msg: 'Domain must not be empty' };
   if (d.startsWith('.')) {
     return {
       kind: 'err',
+      code: 'domain-leading-dot',
       msg: `drop the leading dot — write "Domain=${d.slice(1)}" (RFC 6265 ignores it)`,
     };
   }
@@ -239,6 +254,7 @@ function checkDomain(d: string): AttrResult {
   if (bad === null) return { kind: 'ok', key: 'Domain' };
   return {
     kind: 'err',
+    code: 'invalid-domain',
     msg: `invalid character "${bad}" in Domain "${d}" — host names are letters, digits, hyphens and dots (no scheme, port or spaces)`,
   };
 }
@@ -246,9 +262,11 @@ function checkDomain(d: string): AttrResult {
 /** Mirrors `CheckPath<P>`. */
 function checkPath(p: string): AttrResult {
   if (!p.startsWith('/')) {
-    return { kind: 'err', msg: `Path must start with "/" — got "${p}"` };
+    return { kind: 'err', code: 'invalid-path', msg: `Path must start with "/" — got "${p}"` };
   }
-  if (p.includes(' ')) return { kind: 'err', msg: `Path "${p}" must not contain spaces` };
+  if (p.includes(' ')) {
+    return { kind: 'err', code: 'path-contains-space', msg: `Path "${p}" must not contain spaces` };
+  }
   return { kind: 'ok', key: 'Path' };
 }
 
@@ -262,13 +280,18 @@ function checkAttr(a: string): AttrResult {
     if (isCookieDate(d)) return { kind: 'ok', key: 'Expires' };
     return {
       kind: 'err',
+      code: 'invalid-expires-date',
       msg: `Expires must be an IMF-fixdate like "Wed, 21 Oct 2026 07:28:00 GMT" — got "${d}"`,
     };
   }
   if (a.startsWith('Max-Age=')) {
     const n = a.slice('Max-Age='.length);
     if (isInteger(n)) return { kind: 'ok', key: 'Max-Age' };
-    return { kind: 'err', msg: `Max-Age must be an integer number of seconds — got "${n}"` };
+    return {
+      kind: 'err',
+      code: 'invalid-max-age',
+      msg: `Max-Age must be an integer number of seconds — got "${n}"`,
+    };
   }
   if (a.startsWith('Domain=')) {
     return checkDomain(a.slice('Domain='.length));
@@ -279,12 +302,20 @@ function checkAttr(a: string): AttrResult {
   if (a.startsWith('SameSite=')) {
     const v = a.slice('SameSite='.length);
     if (v === 'Strict' || v === 'Lax' || v === 'None') return { kind: 'ok', key: 'SameSite' };
-    return { kind: 'err', msg: `SameSite must be "Strict", "Lax" or "None" — got "${v}"` };
+    return {
+      kind: 'err',
+      code: 'invalid-samesite',
+      msg: `SameSite must be "Strict", "Lax" or "None" — got "${v}"`,
+    };
   }
   if (a.startsWith('Priority=')) {
     const v = a.slice('Priority='.length);
     if (v === 'Low' || v === 'Medium' || v === 'High') return { kind: 'ok', key: 'Priority' };
-    return { kind: 'err', msg: `Priority must be "Low", "Medium" or "High" — got "${v}"` };
+    return {
+      kind: 'err',
+      code: 'invalid-priority',
+      msg: `Priority must be "Low", "Medium" or "High" — got "${v}"`,
+    };
   }
   return unknownAttr(a);
 }
@@ -293,18 +324,24 @@ function checkAttr(a: string): AttrResult {
 function pieceResult(piece: string): AttrResult {
   if (piece.startsWith(' ')) {
     const a = piece.slice(1);
-    if (a === '') return { kind: 'err', msg: 'empty attribute — remove the stray ";"' };
+    if (a === '') {
+      return { kind: 'err', code: 'empty-piece', msg: 'empty attribute — remove the stray ";"' };
+    }
     if (a.startsWith(' ')) {
       return {
         kind: 'err',
+        code: 'extra-whitespace',
         msg: `attributes are separated by exactly "; " (one space) — extra whitespace before "${a}"`,
       };
     }
     return checkAttr(a);
   }
-  if (piece === '') return { kind: 'err', msg: 'empty attribute — remove the doubled ";"' };
+  if (piece === '') {
+    return { kind: 'err', code: 'empty-piece', msg: 'empty attribute — remove the doubled ";"' };
+  }
   return {
     kind: 'err',
+    code: 'bad-separator',
     msg: `attributes are separated by "; " (semicolon + space) — found ";${piece}"`,
   };
 }
@@ -313,37 +350,62 @@ function pieceResult(piece: string): AttrResult {
  * Mirrors `CheckAttrPieces<Pieces>`: first piece error wins, then duplicate
  * detection per piece as it is accepted. Returns the message, or null.
  */
-function checkAttrPieces(pieces: string[]): string | null {
+function checkAttrPieces(pieces: string[]): Issue | null {
   const seen = new Set<string>();
   for (const piece of pieces) {
     const res = pieceResult(piece);
-    if (res.kind === 'err') return res.msg;
-    if (seen.has(res.key)) return `duplicate attribute "${res.key}"`;
+    if (res.kind === 'err') return { code: res.code, message: res.msg };
+    if (seen.has(res.key)) {
+      return { code: 'duplicate-attribute', message: `duplicate attribute "${res.key}"` };
+    }
     seen.add(res.key);
   }
   return null;
 }
 
 /** Mirrors `CrossChecks<Name, StripLeadingSpace<RawAttrs>>`. */
-function crossChecks(name: string, rawAttrs: string[]): string | null {
+function crossChecks(name: string, rawAttrs: string[]): Issue | null {
   const attrs = rawAttrs.map((p) => (p.startsWith(' ') ? p.slice(1) : p));
   const has = (v: string): boolean => attrs.includes(v);
   const hasDomain = attrs.some((a) => a.startsWith('Domain='));
 
   if (has('SameSite=None') && !has('Secure')) {
-    return 'SameSite=None requires Secure — browsers reject SameSite=None cookies without it';
+    return {
+      code: 'samesite-none-requires-secure',
+      message: 'SameSite=None requires Secure — browsers reject SameSite=None cookies without it',
+    };
   }
   if (has('Partitioned') && !has('Secure')) {
-    return 'Partitioned (CHIPS) cookies require Secure';
+    return {
+      code: 'partitioned-requires-secure',
+      message: 'Partitioned (CHIPS) cookies require Secure',
+    };
   }
   if (name.startsWith('__Host-')) {
-    if (!has('Secure')) return '"__Host-" cookies require Secure';
-    if (!has('Path=/')) return '"__Host-" cookies require exactly "Path=/"';
-    if (hasDomain) return '"__Host-" cookies must not set Domain';
+    if (!has('Secure')) {
+      return { code: 'host-prefix-requires-secure', message: '"__Host-" cookies require Secure' };
+    }
+    if (!has('Path=/')) {
+      return {
+        code: 'host-prefix-requires-root-path',
+        message: '"__Host-" cookies require exactly "Path=/"',
+      };
+    }
+    if (hasDomain) {
+      return {
+        code: 'host-prefix-forbids-domain',
+        message: '"__Host-" cookies must not set Domain',
+      };
+    }
     return null;
   }
   if (name.startsWith('__Secure-')) {
-    if (!has('Secure')) return '"__Secure-" cookies require Secure';
+    if (!has('Secure')) {
+      return {
+        code: 'secure-prefix-requires-secure',
+        message: '"__Secure-" cookies require Secure',
+      };
+    }
     return null;
   }
   return null;
@@ -356,7 +418,7 @@ function crossChecks(name: string, rawAttrs: string[]): string | null {
  * value and returns the first problem found (or `{ valid: true }`).
  */
 export function validateSetCookie(cookie: string): ValidationResult {
-  if (hasCtl(cookie)) return fail(CTL_MESSAGE);
+  if (hasCtl(cookie)) return fail('control-character', CTL_MESSAGE);
 
   // SplitSemi<S>: split on every ";".
   const pieces = cookie.split(';');
@@ -365,22 +427,22 @@ export function validateSetCookie(cookie: string): ValidationResult {
 
   const eq = pair.indexOf('=');
   if (eq === -1) {
-    return fail(`missing "=" between cookie name and value — got "${pair}"`);
+    return fail('missing-equals', `missing "=" between cookie name and value — got "${pair}"`);
   }
   const name = pair.slice(0, eq);
   const value = pair.slice(eq + 1);
 
   const nameIssue = checkName(name);
-  if (nameIssue !== null) return fail(nameIssue);
+  if (nameIssue !== null) return fail(nameIssue.code, nameIssue.message);
 
   const valueIssue = checkValue(value, name);
-  if (valueIssue !== null) return fail(valueIssue);
+  if (valueIssue !== null) return fail(valueIssue.code, valueIssue.message);
 
   const attrIssue = checkAttrPieces(rawAttrs);
-  if (attrIssue !== null) return fail(attrIssue);
+  if (attrIssue !== null) return fail(attrIssue.code, attrIssue.message);
 
   const crossIssue = crossChecks(name, rawAttrs);
-  if (crossIssue !== null) return fail(crossIssue);
+  if (crossIssue !== null) return fail(crossIssue.code, crossIssue.message);
 
   return ok;
 }
@@ -390,7 +452,7 @@ export function validateSetCookie(cookie: string): ValidationResult {
  * header and returns the first problem found (or `{ valid: true }`).
  */
 export function validateCookieHeader(header: string): ValidationResult {
-  if (hasCtl(header)) return fail(CTL_MESSAGE);
+  if (hasCtl(header)) return fail('control-character', CTL_MESSAGE);
 
   // SplitPairs<S>: pairs separated by exactly "; ".
   const pairs = header.split('; ');
@@ -399,6 +461,7 @@ export function validateCookieHeader(header: string): ValidationResult {
     const eq = head.indexOf('=');
     if (eq === -1) {
       return fail(
+        'missing-equals',
         `missing "=" in cookie pair "${head}" — the Cookie header is "name=value" pairs separated by "; "`,
       );
     }
@@ -406,12 +469,12 @@ export function validateCookieHeader(header: string): ValidationResult {
     const value = head.slice(eq + 1);
 
     const nameIssue = checkName(name);
-    if (nameIssue !== null) return fail(nameIssue);
+    if (nameIssue !== null) return fail(nameIssue.code, nameIssue.message);
 
     const valueIssue = checkValue(value, name);
-    if (valueIssue !== null) return fail(valueIssue);
+    if (valueIssue !== null) return fail(valueIssue.code, valueIssue.message);
 
-    if (seen.has(name)) return fail(`duplicate cookie "${name}"`);
+    if (seen.has(name)) return fail('duplicate-cookie', `duplicate cookie "${name}"`);
     seen.add(name);
   }
   return ok;

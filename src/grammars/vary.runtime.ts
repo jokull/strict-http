@@ -6,10 +6,7 @@
  */
 
 import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
-import type { ValidationResult } from './set-cookie.runtime.js';
-
-const ok: ValidationResult = { valid: true };
-const fail = (issue: string): ValidationResult => ({ valid: false, issue });
+import { fail, ok, type ValidationResult } from '../result.js';
 
 // ── character primitives ────────────────────────────────────────────────────
 
@@ -41,7 +38,7 @@ function firstDisallowed(s: string, allowed: (ch: string) => boolean): string | 
 // ── per-name checks ─────────────────────────────────────────────────────────
 
 type NameOk = { kind: 'ok'; name: string };
-type NameErr = { kind: 'err'; msg: string };
+type NameErr = { kind: 'err'; code: string; msg: string };
 type NameResult = NameOk | NameErr;
 
 /** A bare header name (no leading space, non-empty). Mirrors `CheckName<D>`. */
@@ -50,15 +47,22 @@ function checkName(d: string): NameResult {
   if (bad === null) return { kind: 'ok', name: d };
   return {
     kind: 'err',
+    code: 'invalid-header-name-character',
     msg: `invalid character "${bad}" in header name "${d}" — names are RFC 9110 tokens (letters, digits and ! # $ % & ' * + - . ^ _ \` | ~)`,
   };
 }
 
 /** Mirrors `HeadResult<Head>`. */
 function headResult(head: string): NameResult {
-  if (head === '') return { kind: 'err', msg: 'empty header name — remove the leading ","' };
+  if (head === '') {
+    return { kind: 'err', code: 'empty-piece', msg: 'empty header name — remove the leading ","' };
+  }
   if (head.startsWith(' ')) {
-    return { kind: 'err', msg: `unexpected leading whitespace in "${head}"` };
+    return {
+      kind: 'err',
+      code: 'extra-whitespace',
+      msg: `unexpected leading whitespace in "${head}"`,
+    };
   }
   return checkName(head);
 }
@@ -67,18 +71,24 @@ function headResult(head: string): NameResult {
 function tailPieceResult(piece: string): NameResult {
   if (piece.startsWith(' ')) {
     const d = piece.slice(1);
-    if (d === '') return { kind: 'err', msg: 'empty header name — remove the stray ","' };
+    if (d === '') {
+      return { kind: 'err', code: 'empty-piece', msg: 'empty header name — remove the stray ","' };
+    }
     if (d.startsWith(' ')) {
       return {
         kind: 'err',
+        code: 'extra-whitespace',
         msg: `header names are separated by exactly ", " (one space) — extra whitespace before "${d}"`,
       };
     }
     return checkName(d);
   }
-  if (piece === '') return { kind: 'err', msg: 'empty header name — remove the doubled ","' };
+  if (piece === '') {
+    return { kind: 'err', code: 'empty-piece', msg: 'empty header name — remove the doubled ","' };
+  }
   return {
     kind: 'err',
+    code: 'bad-separator',
     msg: `header names are separated by ", " (comma + space) — found ",${piece}"`,
   };
 }
@@ -87,13 +97,13 @@ function tailPieceResult(piece: string): NameResult {
 
 /**
  * Runtime equivalent of `VaryIssue<S>` — validates a Vary header value and
- * returns the first problem found (or `{ valid: true }`).
+ * returns the first problem found (or `{ ok: true }`).
  */
 export function validateVary(value: string): ValidationResult {
-  if (hasCtl(value)) return fail(CTL_MESSAGE);
-  if (value === '') return fail('Vary must list header names or be "*"');
+  if (hasCtl(value)) return fail('control-character', CTL_MESSAGE);
+  if (value === '') return fail('empty-value', 'Vary must list header names or be "*"');
   if (value === '*') return ok;
-  if (value.includes('*')) return fail('"*" must be the only member of Vary');
+  if (value.includes('*')) return fail('wildcard-not-alone', '"*" must be the only member of Vary');
 
   // SplitComma<S>: split on every ",".
   const pieces = value.split(',');
@@ -101,14 +111,16 @@ export function validateVary(value: string): ValidationResult {
   const tail = pieces.slice(1);
 
   const headRes = headResult(head);
-  if (headRes.kind === 'err') return fail(headRes.msg);
+  if (headRes.kind === 'err') return fail(headRes.code, headRes.msg);
 
   const seen = new Set<string>([headRes.name.toLowerCase()]);
   for (const piece of tail) {
     const res = tailPieceResult(piece);
-    if (res.kind === 'err') return fail(res.msg);
+    if (res.kind === 'err') return fail(res.code, res.msg);
     const key = res.name.toLowerCase();
-    if (seen.has(key)) return fail(`duplicate header name "${res.name}" in Vary`);
+    if (seen.has(key)) {
+      return fail('duplicate-header-name', `duplicate header name "${res.name}" in Vary`);
+    }
     seen.add(key);
   }
 

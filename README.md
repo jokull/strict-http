@@ -79,6 +79,28 @@ strictResponse(body, init, { audit: 'error' }); // throw on error-severity
 
 Grammar findings never appear twice — they're already enforced with a throw.
 
+## Results, not just throws
+
+Throwing is right for the writing path (an invalid literal is a bug — fail
+fast). For *untrusted input* — a Set-Cookie from an upstream you don't
+control — every operation has a zod-safeParse-shaped variant:
+
+```ts
+import { safeParseSetCookie } from 'strict-http';
+
+const r = safeParseSetCookie(upstreamHeader);
+if (r.ok) r.value.maxAge;   // parsed, exactly typed
+else      r.error.code;     // 'samesite-none-requires-secure'
+```
+
+Every `validate*` function returns the same tagged shape:
+`{ ok: true } | { ok: false, error: { code, message } }`. The `message` is
+the parity artifact — byte-identical to the compiler diagnostic. The `code`
+is a stable kebab-case rule id for programmatic handling (branching, i18n,
+telemetry), pinned by dedicated tests in every grammar. (Effect's
+`Cookies.makeCookie` independently converged on `Result<Cookie, Error>` for
+exactly this job — we take that as confirmation, minus the `_tag` machinery.)
+
 ## It's just strings
 
 Every function in the granular tier is a **validated identity function**: it

@@ -18,12 +18,12 @@ describe('auditSetCookie', () => {
     expect(auditSetCookie('id=1; Secure; HttpOnly; Max-Age=3600')).toEqual([]);
   });
 
-  it('reports grammar findings with engine=grammar', () => {
+  it('reports grammar findings with engine=grammar and the real code as rule', () => {
     const findings = auditSetCookie('id=1; SameSite=None');
     expect(findings).toEqual([
       {
         severity: 'error',
-        rule: 'grammar',
+        rule: 'samesite-none-requires-secure',
         engine: 'grammar',
         message: 'SameSite=None requires Secure — browsers reject SameSite=None cookies without it',
       },
@@ -86,7 +86,7 @@ describe('auditLink', () => {
   it('flags unparseable absolute URLs', () => {
     const findings = auditLink('<https://exa mple.com>; rel=preload; as=style');
     // space in URI is a grammar error first
-    expect(findings[0]?.rule).toBe('grammar');
+    expect(findings[0]?.engine).toBe('grammar');
     expect(auditLink('</ok.css>; rel=preload; as=style')).toEqual([]);
     expect(rules(auditLink('<https://:>; rel=preload; as=style'))).toEqual(['link-url']);
   });

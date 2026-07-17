@@ -7,10 +7,7 @@
  */
 
 import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
-import type { ValidationResult } from './set-cookie.runtime.js';
-
-const ok: ValidationResult = { valid: true };
-const fail = (issue: string): ValidationResult => ({ valid: false, issue });
+import { fail, ok, type ValidationResult } from '../result.js';
 
 // ── character primitives ────────────────────────────────────────────────────
 
@@ -47,30 +44,47 @@ function firstDisallowed(s: string, allowed: (ch: string) => boolean): string | 
 // ── media type ──────────────────────────────────────────────────────────────
 
 type CheckOk = { kind: 'ok'; key?: string };
-type CheckErr = { kind: 'err'; msg: string };
+type CheckErr = { kind: 'err'; code: string; msg: string };
 type CheckResult = CheckOk | CheckErr;
 
 /** Mirrors `CheckMediaType<M>`. */
 function checkMediaType(m: string): CheckResult {
   const slash = m.indexOf('/');
   if (slash === -1) {
-    return { kind: 'err', msg: `media type must be "type/subtype" — got "${m}"` };
+    return {
+      kind: 'err',
+      code: 'invalid-media-type',
+      msg: `media type must be "type/subtype" — got "${m}"`,
+    };
   }
   const t = m.slice(0, slash);
   const sub = m.slice(slash + 1);
   if (sub.includes('/')) {
-    return { kind: 'err', msg: `media type must be "type/subtype" with a single "/" — got "${m}"` };
+    return {
+      kind: 'err',
+      code: 'invalid-media-type',
+      msg: `media type must be "type/subtype" with a single "/" — got "${m}"`,
+    };
   }
   if (t === '') {
-    return { kind: 'err', msg: `media type is missing a type before "/" — got "${m}"` };
+    return {
+      kind: 'err',
+      code: 'invalid-media-type',
+      msg: `media type is missing a type before "/" — got "${m}"`,
+    };
   }
   if (sub === '') {
-    return { kind: 'err', msg: `media type is missing a subtype after "/" — got "${m}"` };
+    return {
+      kind: 'err',
+      code: 'invalid-media-type',
+      msg: `media type is missing a subtype after "/" — got "${m}"`,
+    };
   }
   const badT = firstDisallowed(t, isMediaTypeChar);
   if (badT !== null) {
     return {
       kind: 'err',
+      code: 'invalid-media-type',
       msg: `invalid character "${badT}" in media type "${t}" — types are letters, digits and - + .`,
     };
   }
@@ -78,11 +92,16 @@ function checkMediaType(m: string): CheckResult {
   if (badSub !== null) {
     return {
       kind: 'err',
+      code: 'invalid-media-type',
       msg: `invalid character "${badSub}" in media subtype "${sub}" — subtypes are letters, digits and - + .`,
     };
   }
   if (m !== m.toLowerCase()) {
-    return { kind: 'err', msg: `media types are lowercase — write "${m.toLowerCase()}", not "${m}"` };
+    return {
+      kind: 'err',
+      code: 'media-type-casing',
+      msg: `media types are lowercase — write "${m.toLowerCase()}", not "${m}"`,
+    };
   }
   return { kind: 'ok' };
 }
@@ -107,31 +126,45 @@ function unknownParam(a: string): CheckErr {
   if (canonical === undefined) {
     return {
       kind: 'err',
+      code: 'unknown-parameter',
       msg: `unknown parameter "${a}" — Content-Type accepts charset and boundary`,
     };
   }
   if (canonical === rawKey) {
-    return { kind: 'err', msg: `"${canonical}" requires a value — write "${canonical}=…"` };
+    return {
+      kind: 'err',
+      code: 'requires-value',
+      msg: `"${canonical}" requires a value — write "${canonical}=…"`,
+    };
   }
   return {
     kind: 'err',
+    code: 'canonical-casing',
     msg: `parameter names are lowercase — write "${canonical}", not "${rawKey}"`,
   };
 }
 
 /** Mirrors `CheckCharset<V>`. */
 function checkCharset(v: string): CheckResult {
-  if (v === '') return { kind: 'err', msg: '"charset" requires a value — write "charset=…"' };
+  if (v === '') {
+    return {
+      kind: 'err',
+      code: 'requires-value',
+      msg: '"charset" requires a value — write "charset=…"',
+    };
+  }
   const bad = firstDisallowed(v, isTokenChar);
   if (bad !== null) {
     return {
       kind: 'err',
+      code: 'invalid-charset',
       msg: `invalid character "${bad}" in charset "${v}" — charset is an RFC 9110 token`,
     };
   }
   if (v !== v.toLowerCase()) {
     return {
       kind: 'err',
+      code: 'charset-casing',
       msg: `charset values are lowercase — write "charset=${v.toLowerCase()}", not "charset=${v}"`,
     };
   }
@@ -140,11 +173,18 @@ function checkCharset(v: string): CheckResult {
 
 /** Mirrors `CheckBoundary<V>`. */
 function checkBoundary(v: string): CheckResult {
-  if (v === '') return { kind: 'err', msg: '"boundary" requires a value — write "boundary=…"' };
+  if (v === '') {
+    return {
+      kind: 'err',
+      code: 'requires-value',
+      msg: '"boundary" requires a value — write "boundary=…"',
+    };
+  }
   const bad = firstDisallowed(v, isTokenChar);
   if (bad !== null) {
     return {
       kind: 'err',
+      code: 'invalid-boundary',
       msg: `invalid character "${bad}" in boundary "${v}" — boundary is an RFC 9110 token`,
     };
   }
@@ -162,18 +202,24 @@ function checkParam(a: string): CheckResult {
 function paramPieceResult(piece: string): CheckResult {
   if (piece.startsWith(' ')) {
     const a = piece.slice(1);
-    if (a === '') return { kind: 'err', msg: 'empty parameter — remove the stray ";"' };
+    if (a === '') {
+      return { kind: 'err', code: 'empty-piece', msg: 'empty parameter — remove the stray ";"' };
+    }
     if (a.startsWith(' ')) {
       return {
         kind: 'err',
+        code: 'extra-whitespace',
         msg: `parameters are separated by exactly "; " (one space) — extra whitespace before "${a}"`,
       };
     }
     return checkParam(a);
   }
-  if (piece === '') return { kind: 'err', msg: 'empty parameter — remove the doubled ";"' };
+  if (piece === '') {
+    return { kind: 'err', code: 'empty-piece', msg: 'empty parameter — remove the doubled ";"' };
+  }
   return {
     kind: 'err',
+    code: 'bad-separator',
     msg: `parameters are separated by "; " (semicolon + space) — found ";${piece}"`,
   };
 }
@@ -182,11 +228,11 @@ function paramPieceResult(piece: string): CheckResult {
 
 /**
  * Runtime equivalent of `ContentTypeIssue<S>` — validates a Content-Type header
- * value and returns the first problem found (or `{ valid: true }`).
+ * value and returns the first problem found (or `{ ok: true }`).
  */
 export function validateContentType(value: string): ValidationResult {
-  if (hasCtl(value)) return fail(CTL_MESSAGE);
-  if (value === '') return fail('Content-Type must be a media type like "text/html"');
+  if (hasCtl(value)) return fail('control-character', CTL_MESSAGE);
+  if (value === '') return fail('empty-value', 'Content-Type must be a media type like "text/html"');
 
   // SplitSemi<S>: split on every ";".
   const pieces = value.split(';');
@@ -194,14 +240,14 @@ export function validateContentType(value: string): ValidationResult {
   const params = pieces.slice(1);
 
   const mediaRes = checkMediaType(media);
-  if (mediaRes.kind === 'err') return fail(mediaRes.msg);
+  if (mediaRes.kind === 'err') return fail(mediaRes.code, mediaRes.msg);
 
   const seen = new Set<string>();
   for (const piece of params) {
     const res = paramPieceResult(piece);
-    if (res.kind === 'err') return fail(res.msg);
+    if (res.kind === 'err') return fail(res.code, res.msg);
     const key = res.key as string;
-    if (seen.has(key)) return fail(`duplicate parameter "${key}"`);
+    if (seen.has(key)) return fail('duplicate-parameter', `duplicate parameter "${key}"`);
     seen.add(key);
   }
 

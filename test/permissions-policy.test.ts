@@ -3,37 +3,42 @@ import { validatePermissionsPolicy } from '../src/grammars/permissions-policy.ru
 
 const issue = (v: string): string | null => {
   const r = validatePermissionsPolicy(v);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
+};
+
+const code = (v: string): string | null => {
+  const r = validatePermissionsPolicy(v);
+  return r.ok ? null : r.error.code;
 };
 
 describe('validatePermissionsPolicy — valid values', () => {
   it('accepts the deny-all and single-keyword allowlists', () => {
-    expect(validatePermissionsPolicy('camera=()')).toEqual({ valid: true });
-    expect(validatePermissionsPolicy('geolocation=(self)')).toEqual({ valid: true });
-    expect(validatePermissionsPolicy('picture-in-picture=(src)')).toEqual({ valid: true });
+    expect(validatePermissionsPolicy('camera=()')).toEqual({ ok: true });
+    expect(validatePermissionsPolicy('geolocation=(self)')).toEqual({ ok: true });
+    expect(validatePermissionsPolicy('picture-in-picture=(src)')).toEqual({ ok: true });
   });
 
   it('accepts the bare star and empty allowlist', () => {
-    expect(validatePermissionsPolicy('fullscreen=*')).toEqual({ valid: true });
-    expect(validatePermissionsPolicy('microphone=()')).toEqual({ valid: true });
+    expect(validatePermissionsPolicy('fullscreen=*')).toEqual({ ok: true });
+    expect(validatePermissionsPolicy('microphone=()')).toEqual({ ok: true });
   });
 
   it('accepts keyword + origin and origin-only lists', () => {
     expect(validatePermissionsPolicy('camera=(self "https://example.com")')).toEqual({
-      valid: true,
+      ok: true,
     });
     expect(validatePermissionsPolicy('geolocation=("https://maps.example.com")')).toEqual({
-      valid: true,
+      ok: true,
     });
     expect(
       validatePermissionsPolicy('usb=("https://a.example.com" "https://b.example.com")'),
-    ).toEqual({ valid: true });
+    ).toEqual({ ok: true });
   });
 
   it('accepts a multi-entry policy', () => {
     expect(
       validatePermissionsPolicy('camera=(), microphone=(), geolocation=(self)'),
-    ).toEqual({ valid: true });
+    ).toEqual({ ok: true });
   });
 });
 
@@ -138,8 +143,31 @@ describe('validatePermissionsPolicy — control characters', () => {
   const CTL = 'value must not contain control characters — header-injection risk';
 
   it('rejects CR/LF, trailing space and tab before any other rule', () => {
-    expect(validatePermissionsPolicy('camera=()\r\nX: y')).toEqual({ valid: false, issue: CTL });
-    expect(validatePermissionsPolicy('camera=()\t')).toEqual({ valid: false, issue: CTL });
+    expect(validatePermissionsPolicy('camera=()\r\nX: y')).toMatchObject({ ok: false, error: { message: CTL } });
+    expect(validatePermissionsPolicy('camera=()\t')).toMatchObject({ ok: false, error: { message: CTL } });
+  });
+});
+
+// ── stable programmatic codes (never appear in compiler output) ─────────────
+
+describe('error codes are stable', () => {
+  const cases: Array<[string, string]> = [
+    ['camera=()\r\nX: y', 'control-character'],
+    ['', 'empty-value'],
+    ["camera=('self')", 'quoted-keyword'],
+    ['camera=("self")', 'double-quoted-keyword'],
+    ['camera=(https://a.com)', 'unquoted-origin'],
+    ['camera=self', 'bare-allowlist'],
+    ['camera=(self', 'unterminated-allowlist'],
+    ['Camera=()', 'feature-casing'],
+    ['ca_mera=()', 'invalid-feature-character'],
+    ['camera', 'missing-equals'],
+    ['camera=(), camera=(self)', 'duplicate-feature'],
+    ['camera=(),microphone=()', 'bad-separator'],
+  ];
+
+  it.each(cases)('validatePermissionsPolicy(%j).error.code === %j', (input, expected) => {
+    expect(code(input)).toBe(expected);
   });
 });
 

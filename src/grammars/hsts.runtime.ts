@@ -7,10 +7,7 @@
  * string, so it stays exact for values beyond Number.MAX_SAFE_INTEGER.
  */
 import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
-import type { ValidationResult } from './set-cookie.runtime.js';
-
-const ok: ValidationResult = { valid: true };
-const fail = (issue: string): ValidationResult => ({ valid: false, issue });
+import { fail, ok, type ValidationResult } from '../result.js';
 
 // ── character primitives ────────────────────────────────────────────────────
 
@@ -48,8 +45,11 @@ function rawKeyOf(a: string): string {
   return eq === -1 ? a : a.slice(0, eq);
 }
 
+/** A carried defect: stable code plus the parity-locked message. */
+type Issue = { code: string; msg: string };
+
 type DirOk = { kind: 'ok'; key: string };
-type DirErr = { kind: 'err'; msg: string };
+type DirErr = { kind: 'err'; code: string; msg: string };
 type DirResult = DirOk | DirErr;
 
 /** Mirrors `UnknownDirective<A>`. */
@@ -59,6 +59,7 @@ function unknownDirective(a: string): DirErr {
   if (canonical === undefined) {
     return {
       kind: 'err',
+      code: 'unknown-directive',
       msg: `unknown directive "${a}" — expected max-age, includeSubDomains or preload`,
     };
   }
@@ -66,13 +67,19 @@ function unknownDirective(a: string): DirErr {
     if (BOOLEAN_FLAGS.has(canonical)) {
       return {
         kind: 'err',
+        code: 'flag-takes-no-value',
         msg: `"${canonical}" is a boolean flag and takes no value — write just "${canonical}"`,
       };
     }
-    return { kind: 'err', msg: `"${canonical}" requires a value — write "${canonical}=…"` };
+    return {
+      kind: 'err',
+      code: 'requires-value',
+      msg: `"${canonical}" requires a value — write "${canonical}=…"`,
+    };
   }
   return {
     kind: 'err',
+    code: 'canonical-casing',
     msg: `directive names use canonical casing — write "${canonical}", not "${rawKey}"`,
   };
 }
@@ -85,7 +92,11 @@ function checkDirective(a: string): DirResult {
   if (a.startsWith('max-age=')) {
     const n = a.slice('max-age='.length);
     if (isAllDigits(n)) return { kind: 'ok', key: 'max-age' };
-    return { kind: 'err', msg: `max-age must be a non-negative integer — got "${n}"` };
+    return {
+      kind: 'err',
+      code: 'invalid-max-age',
+      msg: `max-age must be a non-negative integer — got "${n}"`,
+    };
   }
   return unknownDirective(a);
 }
@@ -93,11 +104,14 @@ function checkDirective(a: string): DirResult {
 /** Mirrors `PieceResult<Piece, IsFirst>`. `piece` still carries any leading space. */
 function pieceResult(piece: string, isFirst: boolean): DirResult {
   if (isFirst) {
-    if (piece === '') return { kind: 'err', msg: 'empty directive — remove the leading ";"' };
+    if (piece === '') {
+      return { kind: 'err', code: 'empty-piece', msg: 'empty directive — remove the leading ";"' };
+    }
     if (piece.startsWith(' ')) {
       const a = piece.slice(1);
       return {
         kind: 'err',
+        code: 'extra-whitespace',
         msg: `directives are separated by exactly "; " (one space) — extra whitespace before "${a}"`,
       };
     }
@@ -105,29 +119,37 @@ function pieceResult(piece: string, isFirst: boolean): DirResult {
   }
   if (piece.startsWith(' ')) {
     const a = piece.slice(1);
-    if (a === '') return { kind: 'err', msg: 'empty directive — remove the stray ";"' };
+    if (a === '') {
+      return { kind: 'err', code: 'empty-piece', msg: 'empty directive — remove the stray ";"' };
+    }
     if (a.startsWith(' ')) {
       return {
         kind: 'err',
+        code: 'extra-whitespace',
         msg: `directives are separated by exactly "; " (one space) — extra whitespace before "${a}"`,
       };
     }
     return checkDirective(a);
   }
-  if (piece === '') return { kind: 'err', msg: 'empty directive — remove the doubled ";"' };
+  if (piece === '') {
+    return { kind: 'err', code: 'empty-piece', msg: 'empty directive — remove the doubled ";"' };
+  }
   return {
     kind: 'err',
+    code: 'bad-separator',
     msg: `directives are separated by "; " (semicolon + space) — found ";${piece}"`,
   };
 }
 
 /** Mirrors `CheckDirectivePieces<Pieces>`: first error wins, then duplicates. */
-function checkDirectivePieces(pieces: string[]): string | null {
+function checkDirectivePieces(pieces: string[]): Issue | null {
   const seen = new Set<string>();
   for (let i = 0; i < pieces.length; i++) {
     const res = pieceResult(pieces[i] as string, i === 0);
-    if (res.kind === 'err') return res.msg;
-    if (seen.has(res.key)) return `duplicate directive "${res.key}"`;
+    if (res.kind === 'err') return { code: res.code, msg: res.msg };
+    if (seen.has(res.key)) {
+      return { code: 'duplicate-directive', msg: `duplicate directive "${res.key}"` };
+    }
     seen.add(res.key);
   }
   return null;
@@ -136,20 +158,29 @@ function checkDirectivePieces(pieces: string[]): string | null {
 // ── cross-directive checks ──────────────────────────────────────────────────
 
 /** Mirrors `CrossChecks<StripLeadingSpace<SplitSemi<S>>>`. */
-function crossChecks(directives: string[]): string | null {
+function crossChecks(directives: string[]): Issue | null {
   const has = (v: string): boolean => directives.includes(v);
   const maxAge = directives.find((d) => d.startsWith('max-age='));
 
   if (maxAge === undefined) {
-    return 'Strict-Transport-Security requires a max-age directive';
+    return {
+      code: 'missing-max-age',
+      msg: 'Strict-Transport-Security requires a max-age directive',
+    };
   }
   if (has('preload')) {
     if (!has('includeSubDomains')) {
-      return '"preload" requires "includeSubDomains" (hstspreload.org submission requirements)';
+      return {
+        code: 'preload-requires-includesubdomains',
+        msg: '"preload" requires "includeSubDomains" (hstspreload.org submission requirements)',
+      };
     }
     const n = maxAge.slice('max-age='.length);
     if (!gteYear(n)) {
-      return `"preload" requires max-age of at least 31536000 (one year) — got "${n}"`;
+      return {
+        code: 'preload-requires-year',
+        msg: `"preload" requires max-age of at least 31536000 (one year) — got "${n}"`,
+      };
     }
   }
   return null;
@@ -159,25 +190,25 @@ function crossChecks(directives: string[]): string | null {
 
 /**
  * Runtime equivalent of `HstsIssue<S>` — validates a Strict-Transport-Security
- * header value and returns the first problem found (or `{ valid: true }`).
+ * header value and returns the first problem found (or `{ ok: true }`).
  */
 export function validateHsts(value: string): ValidationResult {
-  if (hasCtl(value)) return fail(CTL_MESSAGE);
+  if (hasCtl(value)) return fail('control-character', CTL_MESSAGE);
   if (value === '') {
-    return fail('Strict-Transport-Security must contain max-age');
+    return fail('empty-value', 'Strict-Transport-Security must contain max-age');
   }
 
   // SplitSemi<S>: split on every ";".
   const pieces = value.split(';');
 
   const pieceIssue = checkDirectivePieces(pieces);
-  if (pieceIssue !== null) return fail(pieceIssue);
+  if (pieceIssue !== null) return fail(pieceIssue.code, pieceIssue.msg);
 
   // StripLeadingSpace: drop the single leading space each later piece carries.
   const directives = pieces.map((p) => (p.startsWith(' ') ? p.slice(1) : p));
 
   const crossIssue = crossChecks(directives);
-  if (crossIssue !== null) return fail(crossIssue);
+  if (crossIssue !== null) return fail(crossIssue.code, crossIssue.msg);
 
   return ok;
 }

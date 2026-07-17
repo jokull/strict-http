@@ -3,10 +3,14 @@ import { validateRetryAfter } from '../src/grammars/retry-after.runtime.js';
 
 function issue(value: string): string | null {
   const r = validateRetryAfter(value);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
+}
+function code(value: string): string | null {
+  const r = validateRetryAfter(value);
+  return r.ok ? null : r.error.code;
 }
 function isValid(value: string): boolean {
-  return validateRetryAfter(value).valid;
+  return validateRetryAfter(value).ok;
 }
 
 describe('validateRetryAfter — accepts valid values', () => {
@@ -52,6 +56,23 @@ describe('validateRetryAfter — rejects invalid values', () => {
       'value must not contain control characters — header-injection risk',
     );
   });
+});
+
+describe('error codes are stable', () => {
+  const cases: Array<[string, string]> = [
+    ['12\r\n0', 'control-character'],
+    ['', 'empty-value'],
+    ['1.5', 'invalid-delta-seconds'],
+    ['tomorrow', 'invalid-retry-after'],
+    ['-1', 'invalid-retry-after'],
+    ['Xyz, 21 Oct 2026 07:28:00 GMT', 'invalid-retry-after'],
+  ];
+
+  for (const [input, expected] of cases) {
+    it(`code for ${JSON.stringify(input)} is ${expected}`, () => {
+      expect(code(input)).toBe(expected);
+    });
+  }
 });
 
 /**

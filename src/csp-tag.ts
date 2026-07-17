@@ -50,6 +50,6 @@ export function csp<const Chunks extends readonly string[]>(
     policy += String(values[i]) + (strings[i + 1] ?? '');
   }
   const result = validateCsp(policy);
-  if (!result.valid) throw new TypeError(`Content-Security-Policy: ${result.issue}`);
+  if (!result.ok) throw new TypeError(`Content-Security-Policy: ${result.error.message}`);
   return policy;
 }

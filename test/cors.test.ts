@@ -9,32 +9,53 @@ import {
 
 const originIssue = (v: string): string | null => {
   const r = validateAllowOrigin(v);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
 };
 const methodsIssue = (v: string): string | null => {
   const r = validateAllowMethods(v);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
 };
 const headersIssue = (v: string): string | null => {
   const r = validateAllowHeaders(v);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
 };
 const credsIssue = (v: string): string | null => {
   const r = validateAllowCredentials(v);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
 };
 const maxAgeIssue = (v: string): string | null => {
   const r = validateCorsMaxAge(v);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
+};
+
+const originCode = (v: string): string | null => {
+  const r = validateAllowOrigin(v);
+  return r.ok ? null : r.error.code;
+};
+const methodsCode = (v: string): string | null => {
+  const r = validateAllowMethods(v);
+  return r.ok ? null : r.error.code;
+};
+const headersCode = (v: string): string | null => {
+  const r = validateAllowHeaders(v);
+  return r.ok ? null : r.error.code;
+};
+const credsCode = (v: string): string | null => {
+  const r = validateAllowCredentials(v);
+  return r.ok ? null : r.error.code;
+};
+const maxAgeCode = (v: string): string | null => {
+  const r = validateCorsMaxAge(v);
+  return r.ok ? null : r.error.code;
 };
 
 describe('validateAllowOrigin', () => {
   it('accepts "*", "https://…", ports and localhost', () => {
-    expect(validateAllowOrigin('*')).toEqual({ valid: true });
-    expect(validateAllowOrigin('https://example.com')).toEqual({ valid: true });
-    expect(validateAllowOrigin('https://example.com:8443')).toEqual({ valid: true });
-    expect(validateAllowOrigin('http://localhost:3000')).toEqual({ valid: true });
-    expect(validateAllowOrigin('https://sub.example.co.uk')).toEqual({ valid: true });
+    expect(validateAllowOrigin('*')).toEqual({ ok: true });
+    expect(validateAllowOrigin('https://example.com')).toEqual({ ok: true });
+    expect(validateAllowOrigin('https://example.com:8443')).toEqual({ ok: true });
+    expect(validateAllowOrigin('http://localhost:3000')).toEqual({ ok: true });
+    expect(validateAllowOrigin('https://sub.example.co.uk')).toEqual({ ok: true });
   });
 
   it('rejects a list — the classic mistake', () => {
@@ -86,11 +107,11 @@ describe('validateAllowOrigin', () => {
 
 describe('validateAllowMethods', () => {
   it('accepts "*" alone and canonical lists', () => {
-    expect(validateAllowMethods('*')).toEqual({ valid: true });
-    expect(validateAllowMethods('GET')).toEqual({ valid: true });
-    expect(validateAllowMethods('GET, POST, OPTIONS')).toEqual({ valid: true });
+    expect(validateAllowMethods('*')).toEqual({ ok: true });
+    expect(validateAllowMethods('GET')).toEqual({ ok: true });
+    expect(validateAllowMethods('GET, POST, OPTIONS')).toEqual({ ok: true });
     expect(validateAllowMethods('GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS')).toEqual({
-      valid: true,
+      ok: true,
     });
   });
 
@@ -131,8 +152,8 @@ describe('validateAllowMethods', () => {
 
 describe('validateAllowHeaders', () => {
   it('accepts "*" and token lists', () => {
-    expect(validateAllowHeaders('*')).toEqual({ valid: true });
-    expect(validateAllowHeaders('Content-Type, Authorization')).toEqual({ valid: true });
+    expect(validateAllowHeaders('*')).toEqual({ ok: true });
+    expect(validateAllowHeaders('Content-Type, Authorization')).toEqual({ ok: true });
   });
 
   it('flags a case-insensitive duplicate', () => {
@@ -161,7 +182,7 @@ describe('validateAllowHeaders', () => {
 
 describe('validateAllowCredentials', () => {
   it('accepts only exactly "true"', () => {
-    expect(validateAllowCredentials('true')).toEqual({ valid: true });
+    expect(validateAllowCredentials('true')).toEqual({ ok: true });
   });
 
   it('rejects "false" with a dedicated message', () => {
@@ -189,9 +210,9 @@ describe('validateAllowCredentials', () => {
 
 describe('validateCorsMaxAge', () => {
   it('accepts non-negative integers and -1', () => {
-    expect(validateCorsMaxAge('0')).toEqual({ valid: true });
-    expect(validateCorsMaxAge('600')).toEqual({ valid: true });
-    expect(validateCorsMaxAge('-1')).toEqual({ valid: true });
+    expect(validateCorsMaxAge('0')).toEqual({ ok: true });
+    expect(validateCorsMaxAge('600')).toEqual({ ok: true });
+    expect(validateCorsMaxAge('-1')).toEqual({ ok: true });
   });
 
   it('rejects fractions, other negatives and non-numerics', () => {
@@ -205,6 +226,39 @@ describe('validateCorsMaxAge', () => {
       'Access-Control-Max-Age must be a non-negative integer number of seconds (or -1) — got "abc"',
     );
     expect(maxAgeIssue('')).toBe('Access-Control-Max-Age must not be empty');
+  });
+});
+
+// ── stable programmatic codes (never appear in compiler output) ─────────────
+
+describe('error codes are stable', () => {
+  it('Allow-Origin codes', () => {
+    expect(originCode('https://a.com\r\n')).toBe('control-character');
+    expect(originCode('https://a.com, https://b.com')).toBe('origin-list');
+    expect(originCode('null')).toBe('null-origin');
+    expect(originCode('https://example.com/')).toBe('trailing-slash');
+    expect(originCode('https://a.com/path')).toBe('origin-has-path');
+    expect(originCode('ftp://example.com')).toBe('invalid-scheme');
+    expect(originCode('https://ex_ample.com')).toBe('invalid-host');
+    expect(originCode('https://example.com:port')).toBe('invalid-port');
+    expect(originCode('')).toBe('empty-value');
+  });
+
+  it('Allow-Methods / Allow-Headers codes', () => {
+    expect(methodsCode('get, post')).toBe('method-casing');
+    expect(methodsCode('FETCH')).toBe('unknown-method');
+    expect(methodsCode('GET, *')).toBe('wildcard-not-alone');
+    expect(methodsCode('GET, GET')).toBe('duplicate-method');
+    expect(methodsCode('GET,POST')).toBe('bad-separator');
+    expect(headersCode('Content-Type, content-type')).toBe('duplicate-header-name');
+    expect(headersCode('Content Type')).toBe('invalid-header-name-character');
+  });
+
+  it('credentials / max-age codes', () => {
+    expect(credsCode('false')).toBe('credentials-false');
+    expect(credsCode('True')).toBe('credentials-casing');
+    expect(credsCode('yes')).toBe('invalid-credentials');
+    expect(maxAgeCode('1.5')).toBe('invalid-cors-max-age');
   });
 });
 

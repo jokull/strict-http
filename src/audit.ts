@@ -12,12 +12,17 @@ import { validateCacheControl } from './grammars/cache-control.runtime.js';
 import { validateCsp } from './grammars/csp.runtime.js';
 import { validateLink } from './grammars/link.runtime.js';
 import { validateSetCookie } from './grammars/set-cookie.runtime.js';
-import type { ValidationResult } from './grammars/set-cookie.runtime.js';
 import { validateHeaderName, validateHeaderValue } from './registry.js';
+import type { ValidationResult } from './result.js';
 
 export interface AuditFinding {
   severity: 'error' | 'warn';
-  /** Stable kebab-case rule id, e.g. 'grammar', 'size-limit', 'nonce-entropy'. */
+  /**
+   * Stable kebab-case rule id. For engine='grammar' findings this is the
+   * grammar's error code (e.g. 'samesite-none-requires-secure'); for
+   * engine='runtime' findings it names the audit rule ('size-limit',
+   * 'nonce-entropy', …).
+   */
   rule: string;
   message: string;
   /** 'grammar' findings exist in both engines; 'runtime' findings are audit-only. */
@@ -38,7 +43,7 @@ const warn = (rule: string, message: string): AuditFinding => ({
 });
 
 function grammarFinding(result: ValidationResult): AuditFinding[] {
-  return result.valid ? [] : [err('grammar', result.issue, 'grammar')];
+  return result.ok ? [] : [err(result.error.code, result.error.message, 'grammar')];
 }
 
 const encoder = new TextEncoder();
@@ -108,7 +113,7 @@ export function auditSetCookie(value: string): AuditFinding[] {
     );
   }
 
-  if (findings.some((f) => f.rule === 'grammar')) return findings;
+  if (findings.some((f) => f.engine === 'grammar')) return findings;
 
   const parsed = parseSetCookie(value);
   if (parsed.expires !== undefined) findings.push(...auditExpires(parsed.expires));
@@ -235,7 +240,9 @@ export function auditResponse(input: AuditResponseInput): AuditFinding[] {
   let totalBytes = 0;
   for (const [name, value] of Object.entries(headers)) {
     const nameResult = validateHeaderName(name);
-    if (!nameResult.valid) findings.push(err('grammar', `${name}: ${nameResult.issue}`, 'grammar'));
+    if (!nameResult.ok) {
+      findings.push(err(nameResult.error.code, `${name}: ${nameResult.error.message}`, 'grammar'));
+    }
     for (const finding of auditHeaderValue(name, value)) {
       findings.push({ ...finding, message: `${name}: ${finding.message}` });
     }

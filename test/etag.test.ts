@@ -4,10 +4,14 @@ import { validateETag } from '../src/grammars/etag.runtime.js';
 /** Small helpers for terse assertions. */
 function issue(value: string): string | null {
   const r = validateETag(value);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
+}
+function code(value: string): string | null {
+  const r = validateETag(value);
+  return r.ok ? null : r.error.code;
 }
 function isValid(value: string): boolean {
-  return validateETag(value).valid;
+  return validateETag(value).ok;
 }
 
 describe('validateETag — accepts valid values', () => {
@@ -129,6 +133,29 @@ describe('validateETag — type/runtime message parity', () => {
   for (const { input, expected } of cases) {
     it(`matches the type-level message for ${JSON.stringify(input)}`, () => {
       expect(issue(input)).toBe(expected);
+    });
+  }
+});
+
+/**
+ * Codes are the stable, runtime-only enrichment on the new Result shape. Unlike
+ * `error.message` (parity-locked to the type level), `error.code` is pinned only
+ * here — a rename is a breaking change for programmatic consumers.
+ */
+describe('validateETag — error codes are stable', () => {
+  const cases: Array<{ input: string; expected: string }> = [
+    { input: '"abc\r\n"', expected: 'control-character' },
+    { input: '', expected: 'empty-value' },
+    { input: 'abc123', expected: 'unquoted-etag' },
+    { input: 'w/"a"', expected: 'weak-prefix-casing' },
+    { input: '"unclosed', expected: 'missing-closing-quote' },
+    { input: 'unopened"', expected: 'missing-opening-quote' },
+    { input: '"a b"', expected: 'invalid-etag-character' },
+  ];
+
+  for (const { input, expected } of cases) {
+    it(`pins the code for ${JSON.stringify(input)}`, () => {
+      expect(code(input)).toBe(expected);
     });
   }
 });

@@ -3,53 +3,58 @@ import { validateCsp } from '../src/grammars/csp.runtime.js';
 
 const issue = (v: string): string | null => {
   const r = validateCsp(v);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
+};
+
+const code = (v: string): string | null => {
+  const r = validateCsp(v);
+  return r.ok ? null : r.error.code;
 };
 
 describe('validateCsp — valid values', () => {
   it('accepts classic single-directive policies', () => {
-    expect(validateCsp("default-src 'self'")).toEqual({ valid: true });
-    expect(validateCsp("default-src 'none'")).toEqual({ valid: true });
-    expect(validateCsp("frame-ancestors 'none'")).toEqual({ valid: true });
-    expect(validateCsp('upgrade-insecure-requests')).toEqual({ valid: true });
-    expect(validateCsp('img-src * data:')).toEqual({ valid: true });
+    expect(validateCsp("default-src 'self'")).toEqual({ ok: true });
+    expect(validateCsp("default-src 'none'")).toEqual({ ok: true });
+    expect(validateCsp("frame-ancestors 'none'")).toEqual({ ok: true });
+    expect(validateCsp('upgrade-insecure-requests')).toEqual({ ok: true });
+    expect(validateCsp('img-src * data:')).toEqual({ ok: true });
   });
 
   it('accepts nonces, hashes, schemes and hosts', () => {
     expect(validateCsp("script-src 'self' 'nonce-abc123' 'strict-dynamic'")).toEqual({
-      valid: true,
+      ok: true,
     });
     expect(validateCsp("style-src 'self' 'sha256-abc+/=' https://cdn.example.com")).toEqual({
-      valid: true,
+      ok: true,
     });
-    expect(validateCsp("script-src 'sha384-Zm9v' 'sha512-YmFy'")).toEqual({ valid: true });
-    expect(validateCsp('connect-src https: wss: blob:')).toEqual({ valid: true });
-    expect(validateCsp('img-src *.example.com example.com:8443/path')).toEqual({ valid: true });
+    expect(validateCsp("script-src 'sha384-Zm9v' 'sha512-YmFy'")).toEqual({ ok: true });
+    expect(validateCsp('connect-src https: wss: blob:')).toEqual({ ok: true });
+    expect(validateCsp('img-src *.example.com example.com:8443/path')).toEqual({ ok: true });
   });
 
   it('accepts source-list directives with no sources', () => {
-    expect(validateCsp('script-src')).toEqual({ valid: true });
+    expect(validateCsp('script-src')).toEqual({ ok: true });
   });
 
   it('accepts a multi-directive policy', () => {
     expect(
       validateCsp("default-src 'self'; script-src 'self' 'unsafe-inline'; img-src *; object-src 'none'"),
-    ).toEqual({ valid: true });
+    ).toEqual({ ok: true });
   });
 
   it('accepts sandbox with tokens and empty sandbox', () => {
     expect(validateCsp('sandbox allow-scripts allow-forms allow-same-origin')).toEqual({
-      valid: true,
+      ok: true,
     });
-    expect(validateCsp('sandbox')).toEqual({ valid: true });
+    expect(validateCsp('sandbox')).toEqual({ ok: true });
   });
 
   it('accepts the trusted-types family and reporting directives', () => {
-    expect(validateCsp("require-trusted-types-for 'script'")).toEqual({ valid: true });
-    expect(validateCsp('trusted-types default dompurify')).toEqual({ valid: true });
-    expect(validateCsp('trusted-types')).toEqual({ valid: true });
-    expect(validateCsp('report-to csp-endpoint')).toEqual({ valid: true });
-    expect(validateCsp('report-uri /csp-report https://example.com/r')).toEqual({ valid: true });
+    expect(validateCsp("require-trusted-types-for 'script'")).toEqual({ ok: true });
+    expect(validateCsp('trusted-types default dompurify')).toEqual({ ok: true });
+    expect(validateCsp('trusted-types')).toEqual({ ok: true });
+    expect(validateCsp('report-to csp-endpoint')).toEqual({ ok: true });
+    expect(validateCsp('report-uri /csp-report https://example.com/r')).toEqual({ ok: true });
   });
 });
 
@@ -213,9 +218,9 @@ describe('validateCsp — control characters (header-injection screen)', () => {
   const CTL = 'value must not contain control characters — header-injection risk';
 
   it('rejects CR/LF, NUL and tab before any other rule', () => {
-    expect(validateCsp("default-src 'self'\r\nX: y")).toEqual({ valid: false, issue: CTL });
-    expect(validateCsp("default-src 'self' ")).toEqual({ valid: false, issue: CTL });
-    expect(validateCsp("default-src 'self'\t")).toEqual({ valid: false, issue: CTL });
+    expect(validateCsp("default-src 'self'\r\nX: y")).toMatchObject({ ok: false, error: { message: CTL } });
+    expect(validateCsp("default-src 'self' ")).toMatchObject({ ok: false, error: { message: CTL } });
+    expect(validateCsp("default-src 'self'\t")).toMatchObject({ ok: false, error: { message: CTL } });
   });
 });
 
@@ -279,5 +284,32 @@ describe('type-level ↔ runtime parity (exact messages)', () => {
 
   it.each(parity)('validateCsp(%j) === type message', (input, message) => {
     expect(issue(input)).toBe(message);
+  });
+});
+
+/**
+ * Codes are the stable, runtime-only enrichment on the new Result shape. Unlike
+ * `error.message` (parity-locked to the type level), `error.code` is pinned only
+ * here — a rename is a breaking change for programmatic consumers.
+ */
+describe('validateCsp — error codes are stable', () => {
+  const cases: Array<[string, string]> = [
+    ["default-src 'self'\r\nX: y", 'control-character'],
+    ['', 'empty-value'],
+    ['default-src self', 'unquoted-keyword'],
+    ["script-src 'selff'", 'unknown-quoted-keyword'],
+    ["script-src 'nonce-'", 'invalid-nonce'],
+    ["script-src 'sha1-abc'", 'unknown-hash-algorithm'],
+    ["default-src 'none' 'self'", 'none-not-alone'],
+    ["foo-src 'self'", 'unknown-directive'],
+    ["Script-Src 'self'", 'canonical-casing'],
+    ['block-all-mixed-content', 'deprecated-directive'],
+    ['sandbox allow-scripts allow-foo', 'unknown-sandbox-flag'],
+    ["default-src 'self'; default-src 'none'", 'duplicate-directive'],
+    ["default-src 'self';script-src 'self'", 'bad-separator'],
+  ];
+
+  it.each(cases)('pins the code for validateCsp(%j)', (input, expected) => {
+    expect(code(input)).toBe(expected);
   });
 });

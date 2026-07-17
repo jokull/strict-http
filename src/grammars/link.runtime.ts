@@ -7,11 +7,11 @@
  * Dependency-free, ES2022.
  */
 
-import type { ValidationResult } from './set-cookie.runtime.js';
 import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
+import { fail, ok, type ValidationResult } from '../result.js';
 
-const ok: ValidationResult = { valid: true };
-const fail = (issue: string): ValidationResult => ({ valid: false, issue });
+/** A rule violation: a stable code paired with its parity-locked message. */
+type Issue = { code: string; message: string };
 
 // ── character classes ───────────────────────────────────────────────────────
 
@@ -91,7 +91,7 @@ const FREEFORM_PARAMS = new Set([
 ]);
 
 type ParamOk = { kind: 'ok'; key: string };
-type ParamErr = { kind: 'err'; msg: string };
+type ParamErr = { kind: 'err'; code: string; msg: string };
 type ParamResult = ParamOk | ParamErr;
 
 /** Part before the first "=", or the whole string. Mirrors `RawKeyOf<P>`. */
@@ -104,11 +104,12 @@ function rawKeyOf(p: string): string {
 
 /** Mirrors `CheckRelToken<Tok>`. */
 function checkRelToken(tok: string): ParamResult {
-  if (tok === '') return { kind: 'err', msg: 'relation type must not be empty' };
+  if (tok === '') return { kind: 'err', code: 'empty-relation', msg: 'relation type must not be empty' };
   const bad = firstDisallowed(tok, isRelationChar);
   if (bad === null) return { kind: 'ok', key: 'rel' };
   return {
     kind: 'err',
+    code: 'invalid-relation-character',
     msg: `invalid character "${bad}" in relation type "${tok}" — relation types are lowercase letters, digits, "-" and "."`,
   };
 }
@@ -132,6 +133,7 @@ function checkRel(v: string): ParamResult {
 function checkType(v: string): ParamResult {
   const bad: ParamResult = {
     kind: 'err',
+    code: 'invalid-mime-type',
     msg: `type must be a MIME type like "text/css" — got "${v}"`,
   };
   const slash = v.indexOf('/');
@@ -152,13 +154,22 @@ function unknownParam(p: string): ParamErr {
   const rawKey = rawKeyOf(p);
   const canonical = KNOWN_PARAMS.has(rawKey.toLowerCase()) ? rawKey.toLowerCase() : null;
   if (canonical === null) {
-    return { kind: 'err', msg: `unknown parameter "${p}" — expected ${KNOWN_PARAM_LIST}` };
+    return {
+      kind: 'err',
+      code: 'unknown-parameter',
+      msg: `unknown parameter "${p}" — expected ${KNOWN_PARAM_LIST}`,
+    };
   }
   if (canonical === rawKey) {
-    return { kind: 'err', msg: `"${canonical}" requires a value — write "${canonical}=…"` };
+    return {
+      kind: 'err',
+      code: 'requires-value',
+      msg: `"${canonical}" requires a value — write "${canonical}=…"`,
+    };
   }
   return {
     kind: 'err',
+    code: 'canonical-casing',
     msg: `parameter names use canonical casing — write "${canonical}", not "${rawKey}"`,
   };
 }
@@ -173,7 +184,7 @@ function checkParam(p: string): ParamResult {
   if (p.startsWith('as=')) {
     const v = p.slice('as='.length);
     if (AS_VALUES.has(v)) return { kind: 'ok', key: 'as' };
-    return { kind: 'err', msg: `as must be one of ${AS_VALUE_LIST} — got "${v}"` };
+    return { kind: 'err', code: 'invalid-as', msg: `as must be one of ${AS_VALUE_LIST} — got "${v}"` };
   }
 
   if (p.startsWith('crossorigin=')) {
@@ -181,6 +192,7 @@ function checkParam(p: string): ParamResult {
     if (v === 'anonymous' || v === 'use-credentials') return { kind: 'ok', key: 'crossorigin' };
     return {
       kind: 'err',
+      code: 'invalid-crossorigin',
       msg: `crossorigin must be "anonymous" or "use-credentials" — got "${v}"`,
     };
   }
@@ -188,7 +200,11 @@ function checkParam(p: string): ParamResult {
   if (p.startsWith('fetchpriority=')) {
     const v = p.slice('fetchpriority='.length);
     if (v === 'high' || v === 'low' || v === 'auto') return { kind: 'ok', key: 'fetchpriority' };
-    return { kind: 'err', msg: `fetchpriority must be "high", "low" or "auto" — got "${v}"` };
+    return {
+      kind: 'err',
+      code: 'invalid-fetchpriority',
+      msg: `fetchpriority must be "high", "low" or "auto" — got "${v}"`,
+    };
   }
 
   if (p.startsWith('type=')) return checkType(p.slice('type='.length));
@@ -207,18 +223,20 @@ function checkParam(p: string): ParamResult {
 function pieceResult(piece: string): ParamResult {
   if (piece.startsWith(' ')) {
     const p = piece.slice(1);
-    if (p === '') return { kind: 'err', msg: 'empty parameter — remove the stray ";"' };
+    if (p === '') return { kind: 'err', code: 'empty-piece', msg: 'empty parameter — remove the stray ";"' };
     if (p.startsWith(' ')) {
       return {
         kind: 'err',
+        code: 'extra-whitespace',
         msg: `parameters are separated by exactly "; " (one space) — extra whitespace before "${p}"`,
       };
     }
     return checkParam(p);
   }
-  if (piece === '') return { kind: 'err', msg: 'empty parameter — remove the doubled ";"' };
+  if (piece === '') return { kind: 'err', code: 'empty-piece', msg: 'empty parameter — remove the doubled ";"' };
   return {
     kind: 'err',
+    code: 'bad-separator',
     msg: `parameters are separated by "; " (semicolon + space) — found ";${piece}"`,
   };
 }
@@ -236,14 +254,20 @@ function hasPreload(v: string): boolean {
  * requires an `as`. `norm` holds the accepted parameters with the leading
  * separator space stripped.
  */
-function linkCross(norm: string[]): string | null {
+function linkCross(norm: string[]): Issue | null {
   const relPiece = norm.find((p) => p.startsWith('rel='));
-  if (relPiece === undefined) return 'link-value requires a "rel" parameter';
+  if (relPiece === undefined) {
+    return { code: 'missing-rel', message: 'link-value requires a "rel" parameter' };
+  }
   const relValue = relPiece.slice('rel='.length);
   if (hasPreload(relValue)) {
     const hasAs = norm.some((p) => p.startsWith('as='));
     if (!hasAs) {
-      return '"rel=preload" requires an "as" parameter (the browser needs the destination to prioritize the fetch)';
+      return {
+        code: 'preload-requires-as',
+        message:
+          '"rel=preload" requires an "as" parameter (the browser needs the destination to prioritize the fetch)',
+      };
     }
   }
   return null;
@@ -252,22 +276,27 @@ function linkCross(norm: string[]): string | null {
 // ── single link-value ────────────────────────────────────────────────────────
 
 /** Mirrors `CheckParamsSection<AfterUri>`. */
-function checkParamsSection(afterUri: string): string | null {
+function checkParamsSection(afterUri: string): Issue | null {
   // SplitSemi<AfterUri>: split on every ";".
   const pieces = afterUri.split(';');
   const boundary = pieces[0] as string;
   const params = pieces.slice(1);
 
   if (boundary !== '') {
-    return `link-value has unexpected text "${boundary}" between ">" and the first parameter`;
+    return {
+      code: 'unexpected-text-after-uri',
+      message: `link-value has unexpected text "${boundary}" between ">" and the first parameter`,
+    };
   }
 
   const norm: string[] = [];
   const seen = new Set<string>();
   for (const piece of params) {
     const res = pieceResult(piece);
-    if (res.kind === 'err') return res.msg;
-    if (seen.has(res.key)) return `duplicate parameter "${res.key}"`;
+    if (res.kind === 'err') return { code: res.code, message: res.msg };
+    if (seen.has(res.key)) {
+      return { code: 'duplicate-parameter', message: `duplicate parameter "${res.key}"` };
+    }
     seen.add(res.key);
     norm.push(piece.startsWith(' ') ? piece.slice(1) : piece);
   }
@@ -275,21 +304,26 @@ function checkParamsSection(afterUri: string): string | null {
   return linkCross(norm);
 }
 
-/** Mirrors `CheckLinkValue<LV>`: null when ok, else the message. */
-function checkLinkValue(lv: string): string | null {
+/** Mirrors `CheckLinkValue<LV>`: null when ok, else the issue. */
+function checkLinkValue(lv: string): Issue | null {
   if (!lv.startsWith('<')) {
-    return `link-value must start with "<" — got "${lv}"`;
+    return { code: 'missing-bracket', message: `link-value must start with "<" — got "${lv}"` };
   }
   const rest = lv.slice(1);
   const gt = rest.indexOf('>');
-  if (gt === -1) return 'missing ">" after the URI';
+  if (gt === -1) return { code: 'missing-closing-bracket', message: 'missing ">" after the URI' };
   const uri = rest.slice(0, gt);
   const afterUri = rest.slice(gt + 1);
 
-  if (uri === '') return 'the URI between "<" and ">" must not be empty';
+  if (uri === '') {
+    return { code: 'empty-uri', message: 'the URI between "<" and ">" must not be empty' };
+  }
   const bad = firstContained(uri, [' ', '<']);
   if (bad !== null) {
-    return `invalid character "${bad}" in the URI "${uri}" — a link target must not contain spaces or angle brackets`;
+    return {
+      code: 'invalid-uri-character',
+      message: `invalid character "${bad}" in the URI "${uri}" — a link target must not contain spaces or angle brackets`,
+    };
   }
 
   return checkParamsSection(afterUri);
@@ -299,17 +333,17 @@ function checkLinkValue(lv: string): string | null {
 
 /**
  * Runtime equivalent of `LinkIssue<S>` — validates a Link header value and
- * returns the first problem found (or `{ valid: true }`).
+ * returns the first problem found (or `{ ok: true }`).
  */
 export function validateLink(value: string): ValidationResult {
-  if (hasCtl(value)) return fail(CTL_MESSAGE);
-  if (value === '') return fail('Link must contain at least one link-value');
+  if (hasCtl(value)) return fail('control-character', CTL_MESSAGE);
+  if (value === '') return fail('empty-value', 'Link must contain at least one link-value');
 
   // SplitCommaSpace<S>: link-values separated by exactly ", ".
   const linkValues = value.split(', ');
   for (const lv of linkValues) {
     const issue = checkLinkValue(lv);
-    if (issue !== null) return fail(issue);
+    if (issue !== null) return fail(issue.code, issue.message);
   }
   return ok;
 }

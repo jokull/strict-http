@@ -3,7 +3,12 @@ import { validateCacheControl } from '../src/grammars/cache-control.runtime.js';
 
 const issue = (v: string): string | null => {
   const r = validateCacheControl(v);
-  return r.valid ? null : r.issue;
+  return r.ok ? null : r.error.message;
+};
+
+const code = (v: string): string | null => {
+  const r = validateCacheControl(v);
+  return r.ok ? null : r.error.code;
 };
 
 describe('validateCacheControl — valid values', () => {
@@ -19,23 +24,23 @@ describe('validateCacheControl — valid values', () => {
       'must-understand',
       'immutable',
     ]) {
-      expect(validateCacheControl(flag)).toEqual({ valid: true });
+      expect(validateCacheControl(flag)).toEqual({ ok: true });
     }
   });
 
   it('accepts each valued directive', () => {
-    expect(validateCacheControl('max-age=0')).toEqual({ valid: true });
-    expect(validateCacheControl('s-maxage=600')).toEqual({ valid: true });
-    expect(validateCacheControl('stale-while-revalidate=10')).toEqual({ valid: true });
-    expect(validateCacheControl('stale-if-error=86400')).toEqual({ valid: true });
+    expect(validateCacheControl('max-age=0')).toEqual({ ok: true });
+    expect(validateCacheControl('s-maxage=600')).toEqual({ ok: true });
+    expect(validateCacheControl('stale-while-revalidate=10')).toEqual({ ok: true });
+    expect(validateCacheControl('stale-if-error=86400')).toEqual({ ok: true });
   });
 
   it('accepts realistic combinations', () => {
-    expect(validateCacheControl('public, max-age=31536000, immutable')).toEqual({ valid: true });
-    expect(validateCacheControl('private, no-cache')).toEqual({ valid: true });
-    expect(validateCacheControl('max-age=0, must-revalidate')).toEqual({ valid: true });
+    expect(validateCacheControl('public, max-age=31536000, immutable')).toEqual({ ok: true });
+    expect(validateCacheControl('private, no-cache')).toEqual({ ok: true });
+    expect(validateCacheControl('max-age=0, must-revalidate')).toEqual({ ok: true });
     expect(validateCacheControl('public, s-maxage=600, stale-while-revalidate=30')).toEqual({
-      valid: true,
+      ok: true,
     });
   });
 });
@@ -174,16 +179,19 @@ describe('validateCacheControl — control characters', () => {
   const CTL = 'value must not contain control characters — header-injection risk';
 
   it('rejects CR/LF (header injection), before any grammar rule', () => {
-    expect(validateCacheControl('no-store\r\nX: y')).toEqual({ valid: false, issue: CTL });
+    expect(validateCacheControl('no-store\r\nX: y')).toMatchObject({
+      ok: false,
+      error: { message: CTL },
+    });
   });
 
   it('rejects a bare CR and a bare LF', () => {
-    expect(validateCacheControl('no-store\r')).toEqual({ valid: false, issue: CTL });
-    expect(validateCacheControl('no-store\n')).toEqual({ valid: false, issue: CTL });
+    expect(validateCacheControl('no-store\r')).toMatchObject({ ok: false, error: { message: CTL } });
+    expect(validateCacheControl('no-store\n')).toMatchObject({ ok: false, error: { message: CTL } });
   });
 
   it('rejects a tab (strict grammar form disallows HTAB)', () => {
-    expect(validateCacheControl('no-store\t')).toEqual({ valid: false, issue: CTL });
+    expect(validateCacheControl('no-store\t')).toMatchObject({ ok: false, error: { message: CTL } });
   });
 });
 
@@ -215,5 +223,27 @@ describe('type-level ↔ runtime parity (exact messages)', () => {
 
   it.each(parity)('validateCacheControl(%j) === type message', (input, message) => {
     expect(issue(input)).toBe(message);
+  });
+});
+
+describe('error codes are stable', () => {
+  // Pins the runtime-only `error.code` (never part of the type-level parity
+  // surface) so downstream branching/telemetry can rely on these ids.
+  const cases: Array<[string, string]> = [
+    ['no-store\r\nX: y', 'control-character'], // CTL screen
+    ['', 'empty-value'],
+    ['Public', 'canonical-casing'], // casing code
+    ['public=5', 'flag-takes-no-value'],
+    ['max-age', 'requires-value'],
+    ['max-age=-5', 'invalid-delta-seconds'],
+    ['foobar', 'unknown-directive'],
+    ['public,private', 'bad-separator'],
+    ['public, public', 'duplicate-directive'], // duplicate code
+    ['no-store, max-age=0', 'no-store-contradiction'], // cross-check code
+    ['public, private', 'public-private-conflict'],
+  ];
+
+  it.each(cases)('codes validateCacheControl(%j) as %s', (input, expected) => {
+    expect(code(input)).toBe(expected);
   });
 });

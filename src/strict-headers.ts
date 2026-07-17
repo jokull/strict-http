@@ -23,7 +23,7 @@ export function runAudit(mode: AuditMode | undefined, headers: Record<string, st
   if (mode === undefined || mode === 'off') return;
   for (const [name, value] of Object.entries(headers)) {
     for (const finding of auditHeaderValue(name, value)) {
-      if (finding.rule === 'grammar') continue; // already enforced with a throw
+      if (finding.engine === 'grammar') continue; // already enforced with a throw
       if (mode === 'error' && finding.severity === 'error') {
         throw new TypeError(`${name}: ${finding.message}`);
       }
@@ -63,9 +63,9 @@ export function strictHeaders<const H extends Record<string, string>>(
 ): H {
   for (const [name, value] of Object.entries(headers as Record<string, string>)) {
     const nameResult = validateHeaderName(name);
-    if (!nameResult.valid) throw new TypeError(nameResult.issue);
+    if (!nameResult.ok) throw new TypeError(nameResult.error.message);
     const valueResult = validateHeaderValue(name, value);
-    if (!valueResult.valid) throw new TypeError(`${name}: ${valueResult.issue}`);
+    if (!valueResult.ok) throw new TypeError(`${name}: ${valueResult.error.message}`);
   }
   runAudit(options?.audit, headers as Record<string, string>);
   return headers;

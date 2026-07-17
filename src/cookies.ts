@@ -14,10 +14,10 @@ import type {
 } from './grammars/set-cookie-serialize.js';
 import type { ValidSetCookie } from './grammars/set-cookie.js';
 import { validateCookieHeader, validateSetCookie } from './grammars/set-cookie.runtime.js';
-import type { ValidationResult } from './grammars/set-cookie.runtime.js';
+import type { Result, ValidationResult } from './result.js';
 
 function enforce(header: string, result: ValidationResult): void {
-  if (!result.valid) throw new TypeError(`${header}: ${result.issue}`);
+  if (!result.ok) throw new TypeError(`${header}: ${result.error.message}`);
 }
 
 /** Parse a Set-Cookie value into an exactly-typed object. */
@@ -25,6 +25,25 @@ export function parseSetCookie<const S extends string>(
   cookie: S & ValidSetCookie<S>,
 ): ParseSetCookie<S> {
   enforce('Set-Cookie', validateSetCookie(cookie));
+  return parseSetCookieUnchecked(cookie) as ParseSetCookie<S>;
+}
+
+/**
+ * Non-throwing variant for untrusted input — the zod-safeParse shape:
+ *
+ *   const r = safeParseSetCookie(upstreamHeader);
+ *   if (r.ok) r.value.maxAge;
+ *   else      r.error.code; // e.g. 'samesite-none-requires-secure'
+ */
+export function safeParseSetCookie<const S extends string>(
+  cookie: S,
+): Result<ParseSetCookie<S>> {
+  const verdict = validateSetCookie(cookie);
+  if (!verdict.ok) return verdict;
+  return { ok: true, value: parseSetCookieUnchecked(cookie) as ParseSetCookie<S> };
+}
+
+function parseSetCookieUnchecked(cookie: string): Record<string, unknown> {
   const [pair = '', ...rawAttrs] = cookie.split(';');
   const eq = pair.indexOf('=');
   const out: Record<string, unknown> = {
@@ -43,7 +62,7 @@ export function parseSetCookie<const S extends string>(
     else if (attr.startsWith('SameSite=')) out['sameSite'] = attr.slice(9);
     else if (attr.startsWith('Priority=')) out['priority'] = attr.slice(9);
   }
-  return out as ParseSetCookie<S>;
+  return out;
 }
 
 /**
@@ -55,6 +74,20 @@ export function parseSetCookie<const S extends string>(
 export function serializeSetCookie<const C extends CookieInit>(
   init: C & ValidCookieInit<C>,
 ): SerializeSetCookie<C> {
+  const out = buildSetCookie(init);
+  enforce('Set-Cookie', validateSetCookie(out));
+  return out as SerializeSetCookie<C>;
+}
+
+/** Non-throwing serializer for dynamic inits: the built string or the issue. */
+export function safeSerializeSetCookie(init: CookieInit): Result<string> {
+  const out = buildSetCookie(init);
+  const verdict = validateSetCookie(out);
+  if (!verdict.ok) return verdict;
+  return { ok: true, value: out };
+}
+
+function buildSetCookie(init: CookieInit): string {
   let out = `${init.name}=${init.value}`;
   if (init.domain !== undefined) out += `; Domain=${init.domain}`;
   if (init.path !== undefined) out += `; Path=${init.path}`;
@@ -65,8 +98,7 @@ export function serializeSetCookie<const C extends CookieInit>(
   if (init.sameSite !== undefined) out += `; SameSite=${init.sameSite}`;
   if (init.priority !== undefined) out += `; Priority=${init.priority}`;
   if (init.partitioned) out += '; Partitioned';
-  enforce('Set-Cookie', validateSetCookie(out));
-  return out as SerializeSetCookie<C>;
+  return out;
 }
 
 /** Parse a Cookie request-header into an exactly-typed record. */
@@ -74,13 +106,26 @@ export function parseCookieHeader<const S extends string>(
   header: S & ValidCookieHeader<S>,
 ): ParseCookieHeader<S> {
   enforce('Cookie', validateCookieHeader(header));
+  return parseCookieHeaderUnchecked(header) as ParseCookieHeader<S>;
+}
+
+/** Non-throwing variant for untrusted Cookie headers. */
+export function safeParseCookieHeader<const S extends string>(
+  header: S,
+): Result<ParseCookieHeader<S>> {
+  const verdict = validateCookieHeader(header);
+  if (!verdict.ok) return verdict;
+  return { ok: true, value: parseCookieHeaderUnchecked(header) as ParseCookieHeader<S> };
+}
+
+function parseCookieHeaderUnchecked(header: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const pair of header.split('; ')) {
     const eq = pair.indexOf('=');
     if (eq === -1) continue;
     out[pair.slice(0, eq)] = unquote(pair.slice(eq + 1));
   }
-  return out as ParseCookieHeader<S>;
+  return out;
 }
 
 /**
