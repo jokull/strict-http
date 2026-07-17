@@ -90,6 +90,80 @@ strictResponse('…', { status: 204 });
 //   where `new Response` throws the same complaint at runtime
 ```
 
+## Runtime-interpolated values: the `csp` tag
+
+Nonce-based CSPs can't be literals — the nonce changes per request. The `csp`
+tag validates the *joined* policy with the same grammar and messages:
+
+```ts
+import { csp } from 'strict-http';
+
+const policy = csp`default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`;
+```
+
+Because the whole policy is checked, hole breakouts are caught too — a nonce
+containing a space or quote fails the `'nonce-<base64>'` shape rule. (When
+TypeScript ships literal types for tagged-template chunks —
+[#33304](https://github.com/microsoft/TypeScript/issues/33304) — the static
+parts of the skeleton will be checked at compile time with no API change.)
+
+## Showcases
+
+The whole point of building on standard `Request`/`Response`: if your
+framework speaks fetch, everything here already works with it.
+
+**Any fetch runtime** — Cloudflare Workers, Bun, Deno:
+
+```ts
+export default {
+  fetch() {
+    return strictResponse('<h1>hi</h1>', {
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'private, max-age=60',
+        'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
+      },
+    });
+  },
+};
+```
+
+**Hono** — validated values slot straight into `c.header()`, and handlers can
+return a `strictResponse` directly:
+
+```ts
+app.get('/report.pdf', (c) => {
+  c.header('Cache-Control', strictCacheControl('public, immutable, max-age=31536000'));
+  return c.body(pdf);
+});
+```
+
+**Next.js** — route handlers return standard Responses; `next.config.ts`
+header values are always literals, so every one of them can be strict:
+
+```ts
+// app/api/health/route.ts
+export function GET() {
+  return strictResponse(JSON.stringify({ ok: true }), {
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  });
+}
+
+// next.config.ts
+headers: [{ key: 'Strict-Transport-Security',
+            value: strictHsts('max-age=63072000; includeSubDomains; preload') }]
+```
+
+**TanStack Start** — `strictHeaders` returns a plain record, assignable
+anywhere `HeadersInit` is accepted:
+
+```ts
+setResponseHeaders(new Headers(strictHeaders({
+  'Cache-Control': 'public, max-age=300',
+  'CDN-Cache-Control': 'max-age=3600, stale-while-revalidate=600',
+})));
+```
+
 ## What gets caught
 
 | Header | Rules |

@@ -1,5 +1,6 @@
 export { strictHeaders, type StrictHeadersCheck } from './strict-headers.js';
 export { strictResponse, type ResponseCrossIssue } from './strict-response.js';
+export { csp } from './csp-tag.js';
 export {
   strictCacheControl,
   strictCsp,
