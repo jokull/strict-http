@@ -170,6 +170,23 @@ describe('validateCacheControl — cross-directive rules', () => {
   });
 });
 
+describe('validateCacheControl — control characters', () => {
+  const CTL = 'value must not contain control characters — header-injection risk';
+
+  it('rejects CR/LF (header injection), before any grammar rule', () => {
+    expect(validateCacheControl('no-store\r\nX: y')).toEqual({ valid: false, issue: CTL });
+  });
+
+  it('rejects a bare CR and a bare LF', () => {
+    expect(validateCacheControl('no-store\r')).toEqual({ valid: false, issue: CTL });
+    expect(validateCacheControl('no-store\n')).toEqual({ valid: false, issue: CTL });
+  });
+
+  it('rejects a tab (strict grammar form disallows HTAB)', () => {
+    expect(validateCacheControl('no-store\t')).toEqual({ valid: false, issue: CTL });
+  });
+});
+
 // ── type/runtime parity: identical messages returned at runtime ─────────────
 
 describe('type-level ↔ runtime parity (exact messages)', () => {
@@ -193,6 +210,7 @@ describe('type-level ↔ runtime parity (exact messages)', () => {
       'no-cache, immutable',
       '"no-cache" contradicts "immutable" — no-cache forces revalidation on every use',
     ],
+    ['no-store\r\nX: y', 'value must not contain control characters — header-injection risk'],
   ];
 
   it.each(parity)('validateCacheControl(%j) === type message', (input, message) => {

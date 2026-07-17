@@ -1,4 +1,9 @@
-import { type StrictHeadersCheck, strictHeaders } from './strict-headers.js';
+import { auditResponse } from './audit.js';
+import {
+  type StrictHeadersCheck,
+  type StrictOptions,
+  strictHeaders,
+} from './strict-headers.js';
 
 /** Union of the values whose key lowercases to L; never when absent. */
 type ValueAt<H extends Record<string, string>, L extends string> = {
@@ -70,6 +75,7 @@ export function strictResponse<
     statusText?: string;
     headers?: H & StrictHeadersCheck<H> & ResponseCrossIssue<S, H>;
   },
+  options?: StrictOptions,
 ): Response {
   const headers = (init?.headers ?? {}) as Record<string, string>;
   strictHeaders(headers);
@@ -98,6 +104,22 @@ export function strictResponse<
     throw new TypeError(
       'Access-Control-Allow-Credentials requires a specific Access-Control-Allow-Origin — browsers reject "*" with credentials',
     );
+  }
+
+  const auditMode = options?.audit;
+  if (auditMode !== undefined && auditMode !== 'off') {
+    const auditBody = typeof body === 'string' || body instanceof Uint8Array ? body : undefined;
+    for (const finding of auditResponse({
+      ...(status !== undefined ? { status } : {}),
+      headers,
+      ...(auditBody !== undefined ? { body: auditBody } : {}),
+    })) {
+      if (finding.rule === 'grammar') continue; // already enforced with a throw
+      if (auditMode === 'error' && finding.severity === 'error') {
+        throw new TypeError(finding.message);
+      }
+      console.warn(`[strict-http] ${finding.message}`);
+    }
   }
 
   return new Response(body as BodyInit | null, {

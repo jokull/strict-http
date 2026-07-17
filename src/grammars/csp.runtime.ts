@@ -5,6 +5,7 @@
  * compile-time behavior of `CspIssue<S>` exactly. Dependency-free, ES2022.
  */
 import type { ValidationResult } from './set-cookie.runtime.js';
+import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
 
 const ok: ValidationResult = { valid: true };
 const fail = (issue: string): ValidationResult => ({ valid: false, issue });
@@ -301,6 +302,7 @@ function tailPieceResult(piece: string): DirResult {
  * (or -Report-Only) value and returns the first problem found.
  */
 export function validateCsp(value: string): ValidationResult {
+  if (hasCtl(value)) return fail(CTL_MESSAGE);
   if (value === '') return fail('Content-Security-Policy must contain at least one directive');
 
   // SplitSemi<S>: split on every ";".

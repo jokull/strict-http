@@ -6,6 +6,8 @@
  * exactly. Dependency-free, ES2022, no `Date` usage.
  */
 
+import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
+
 export type ValidationResult = { valid: true } | { valid: false; issue: string };
 
 const ok: ValidationResult = { valid: true };
@@ -354,6 +356,8 @@ function crossChecks(name: string, rawAttrs: string[]): string | null {
  * value and returns the first problem found (or `{ valid: true }`).
  */
 export function validateSetCookie(cookie: string): ValidationResult {
+  if (hasCtl(cookie)) return fail(CTL_MESSAGE);
+
   // SplitSemi<S>: split on every ";".
   const pieces = cookie.split(';');
   const pair = pieces[0] as string;
@@ -386,6 +390,8 @@ export function validateSetCookie(cookie: string): ValidationResult {
  * header and returns the first problem found (or `{ valid: true }`).
  */
 export function validateCookieHeader(header: string): ValidationResult {
+  if (hasCtl(header)) return fail(CTL_MESSAGE);
+
   // SplitPairs<S>: pairs separated by exactly "; ".
   const pairs = header.split('; ');
   const seen = new Set<string>();

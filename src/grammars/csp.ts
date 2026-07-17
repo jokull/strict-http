@@ -1,4 +1,12 @@
-import type { Alpha, Digit, FirstDisallowedChar, SplitSemi } from '../internal.js';
+import type {
+  Alpha,
+  ContainedChars,
+  CtlChar,
+  CtlMessage,
+  Digit,
+  FirstDisallowedChar,
+  SplitSemi,
+} from '../internal.js';
 
 /**
  * `Content-Security-Policy` grammar (pragmatic subset), also used verbatim for
@@ -298,18 +306,23 @@ type CheckTailPieces<Pieces extends string[], Seen extends string> =
 export type CspIssue<S extends string> =
   string extends S
     ? never
-    : S extends ''
-      ? 'Content-Security-Policy must contain at least one directive'
-      : SplitSemi<S> extends [infer Head extends string, ...infer Tail extends string[]]
-        ? HeadResult<Head> extends ['err', infer M extends string]
-          ? M
-          : HeadResult<Head> extends ['ok', infer K extends string]
-            ? CheckTailPieces<Tail, K> extends infer TR
-              ? TR extends string
-                ? TR
-                : never
+    : [ContainedChars<S, CtlChar>] extends [never]
+      ? CspGrammarIssue<S>
+      : CtlMessage;
+
+type CspGrammarIssue<S extends string> =
+  S extends ''
+    ? 'Content-Security-Policy must contain at least one directive'
+    : SplitSemi<S> extends [infer Head extends string, ...infer Tail extends string[]]
+      ? HeadResult<Head> extends ['err', infer M extends string]
+        ? M
+        : HeadResult<Head> extends ['ok', infer K extends string]
+          ? CheckTailPieces<Tail, K> extends infer TR
+            ? TR extends string
+              ? TR
               : never
             : never
-        : never;
+          : never
+      : never;
 
 export type IsValidCsp<S extends string> = [CspIssue<S>] extends [never] ? true : false;

@@ -13,6 +13,8 @@
  * didactic "write it quoted" message.
  */
 
+import type { ContainedChars, CtlChar, CtlMessage } from '../internal.js';
+
 /**
  * The characters an opaque-tag may NOT contain once the surrounding DQUOTEs are
  * stripped. DQUOTE would terminate the tag early; whitespace and comma are
@@ -55,13 +57,18 @@ type CheckOpaque<V extends string> =
 export type ETagIssue<S extends string> =
   string extends S
     ? never
-    : S extends ''
-      ? 'ETag must not be empty'
-      : S extends `w/${infer Rest}`
-        ? `the weak indicator must be uppercase "W/" — write "W/${Rest}", not "w/${Rest}"`
-        : S extends `W/${infer Rest}`
-          ? CheckOpaque<Rest>
-          : CheckOpaque<S>;
+    : [ContainedChars<S, CtlChar>] extends [never]
+      ? ETagGrammarIssue<S>
+      : CtlMessage;
+
+type ETagGrammarIssue<S extends string> =
+  S extends ''
+    ? 'ETag must not be empty'
+    : S extends `w/${infer Rest}`
+      ? `the weak indicator must be uppercase "W/" — write "W/${Rest}", not "w/${Rest}"`
+      : S extends `W/${infer Rest}`
+        ? CheckOpaque<Rest>
+        : CheckOpaque<S>;
 
 export type IsValidETag<S extends string> =
   [ETagIssue<S>] extends [never] ? true : false;

@@ -209,10 +209,24 @@ describe('validateCsp — directive-name & value errors', () => {
   });
 });
 
+describe('validateCsp — control characters (header-injection screen)', () => {
+  const CTL = 'value must not contain control characters — header-injection risk';
+
+  it('rejects CR/LF, NUL and tab before any other rule', () => {
+    expect(validateCsp("default-src 'self'\r\nX: y")).toEqual({ valid: false, issue: CTL });
+    expect(validateCsp("default-src 'self' ")).toEqual({ valid: false, issue: CTL });
+    expect(validateCsp("default-src 'self'\t")).toEqual({ valid: false, issue: CTL });
+  });
+});
+
 // ── type/runtime parity: identical messages returned at runtime ─────────────
 
 describe('type-level ↔ runtime parity (exact messages)', () => {
   const parity: Array<[string, string]> = [
+    [
+      "default-src 'self'\r\nX: y",
+      'value must not contain control characters — header-injection risk',
+    ],
     [
       'default-src self',
       'CSP keywords must be single-quoted — write "\'self\'", not "self" (unquoted self is a host name)',

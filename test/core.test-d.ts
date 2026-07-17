@@ -16,6 +16,21 @@ describe('HeaderValueIssue dispatch', () => {
     expectTypeOf<HeaderValueIssue<'Set-Cookie', string>>().toEqualTypeOf<never>();
   });
 
+  it('rejects control characters in any value — header injection', () => {
+    expectTypeOf<HeaderValueIssue<'X-Custom', 'evil\r\nSet-Cookie: pwned=1'>>().toEqualTypeOf<
+      'value must not contain control characters — header-injection risk'
+    >();
+    expectTypeOf<HeaderValueIssue<'Set-Cookie', 'a=b\r\nX: y'>>().toEqualTypeOf<
+      'value must not contain control characters — header-injection risk'
+    >();
+    // HTAB is legal in unregistered field-values (RFC 9110)…
+    expectTypeOf<HeaderValueIssue<'X-Custom', 'a\tb'>>().toEqualTypeOf<never>();
+    // …but not inside cookie grammar values
+    expectTypeOf<HeaderValueIssue<'Set-Cookie', 'a=b\tc'>>().toEqualTypeOf<
+      'value must not contain control characters — header-injection risk'
+    >();
+  });
+
   it('checks header names as tokens', () => {
     expectTypeOf<HeaderNameIssue<'X-Total-Count'>>().toEqualTypeOf<never>();
     expectTypeOf<HeaderNameIssue<'Cache Control'>>().toEqualTypeOf<

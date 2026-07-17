@@ -90,6 +90,12 @@ expectTypeOf<CacheControlIssue<'private, s-maxage=60'>>().toEqualTypeOf<
 expectTypeOf<IsValidCacheControl<'public, public'>>().toEqualTypeOf<false>();
 expectTypeOf<IsValidCacheControl<''>>().toEqualTypeOf<false>();
 
+// ── control characters (checked before every grammar rule) ──────────────────
+
+expectTypeOf<CacheControlIssue<'no-store\r\nX: y'>>().toEqualTypeOf<
+  'value must not contain control characters — header-injection risk'
+>();
+
 // ── wide-string passthrough ─────────────────────────────────────────────────
 
 expectTypeOf<CacheControlIssue<string>>().toEqualTypeOf<never>();

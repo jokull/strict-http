@@ -84,6 +84,13 @@ expectTypeOf<IsValidLink<''>>().toEqualTypeOf<false>();
 expectTypeOf<IsValidLink<'</a.css>; rel=BADREL'>>().toEqualTypeOf<false>();
 expectTypeOf<IsValidLink<'</a.css>; rel=preload; as=style; fetchpriority=medium'>>().toEqualTypeOf<false>();
 
+// ── control characters (header-injection screen, before all other rules) ────
+
+expectTypeOf<LinkIssue<'</a.css>; rel=preload; as=style\r\nX: y'>>().toEqualTypeOf<
+  'value must not contain control characters — header-injection risk'
+>();
+expectTypeOf<IsValidLink<'</a.css>; rel=preload; as=style\r\nX: y'>>().toEqualTypeOf<false>();
+
 // ── wide-string passthrough ─────────────────────────────────────────────────
 
 expectTypeOf<LinkIssue<string>>().toEqualTypeOf<never>();

@@ -80,6 +80,23 @@ describe('validateETag — rejects invalid values', () => {
   });
 });
 
+describe('validateETag — control characters', () => {
+  const CTL = 'value must not contain control characters — header-injection risk';
+
+  it('rejects CR/LF (header injection), before any grammar rule', () => {
+    expect(issue('"abc\r\n"')).toBe(CTL);
+  });
+
+  it('rejects a bare CR and a bare LF', () => {
+    expect(issue('"abc\r"')).toBe(CTL);
+    expect(issue('"abc\n"')).toBe(CTL);
+  });
+
+  it('rejects a tab (strict grammar form disallows HTAB)', () => {
+    expect(issue('"abc\t"')).toBe(CTL);
+  });
+});
+
 /**
  * Parity block: the runtime must return the exact same message string the type
  * level produces for the same input. Each `expected` here is copied verbatim
@@ -103,6 +120,10 @@ describe('validateETag — type/runtime message parity', () => {
         'invalid character " " in ETag opaque-tag — etagc forbids DQUOTE, whitespace and comma (RFC 9110)',
     },
     { input: '', expected: 'ETag must not be empty' },
+    {
+      input: '"abc\r\n"',
+      expected: 'value must not contain control characters — header-injection risk',
+    },
   ];
 
   for (const { input, expected } of cases) {

@@ -59,3 +59,21 @@ export type StripLeadingSpace<T extends string[]> = {
 export type Unquote<V extends string> = V extends `"${infer Inner}"` ? Inner : V;
 
 export type Prettify<T> = { [K in keyof T]: T[K] } & {};
+
+/**
+ * C0 control characters plus DEL — forbidden in every grammar. A CR/LF that
+ * reaches a header value is the header-injection class of vulnerability, so
+ * this is checked before any grammar rule, in both engines.
+ */
+export type CtlChar =
+  | '\u0000' | '\u0001' | '\u0002' | '\u0003' | '\u0004' | '\u0005' | '\u0006' | '\u0007'
+  | '\u0008' | '\u0009' | '\u000a' | '\u000b' | '\u000c' | '\u000d' | '\u000e' | '\u000f'
+  | '\u0010' | '\u0011' | '\u0012' | '\u0013' | '\u0014' | '\u0015' | '\u0016' | '\u0017'
+  | '\u0018' | '\u0019' | '\u001a' | '\u001b' | '\u001c' | '\u001d' | '\u001e' | '\u001f'
+  | '\u007f';
+
+/** CtlChar minus HTAB — RFC 9110 field-values may legally contain tabs. */
+export type HeaderCtlChar = Exclude<CtlChar, '\u0009'>;
+
+/** The single control-character diagnostic, shared by every grammar. */
+export type CtlMessage = 'value must not contain control characters — header-injection risk';

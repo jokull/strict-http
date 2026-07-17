@@ -70,6 +70,14 @@ describe('ETagIssue — invalid values (rejection only)', () => {
   });
 });
 
+describe('ETagIssue — control characters', () => {
+  it('rejects CR/LF before any grammar rule', () => {
+    expectTypeOf<
+      ETagIssue<'"abc\r\n"'>
+    >().toEqualTypeOf<'value must not contain control characters — header-injection risk'>();
+  });
+});
+
 describe('ETagIssue — wide strings pass through', () => {
   it('does not flag the unconstrained string type', () => {
     expectTypeOf<ETagIssue<string>>().toEqualTypeOf<never>();

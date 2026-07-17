@@ -1,13 +1,32 @@
-export { strictHeaders, type StrictHeadersCheck } from './strict-headers.js';
+export {
+  strictHeaders,
+  type AuditMode,
+  type StrictHeadersCheck,
+  type StrictOptions,
+} from './strict-headers.js';
+export {
+  auditCacheControl,
+  auditCsp,
+  auditHeaderValue,
+  auditLink,
+  auditResponse,
+  auditSetCookie,
+  type AuditFinding,
+  type AuditResponseInput,
+} from './audit.js';
 export { strictResponse, type ResponseCrossIssue } from './strict-response.js';
 export { csp } from './csp-tag.js';
 export {
   strictCacheControl,
+  strictContentType,
   strictCsp,
   strictETag,
   strictHsts,
   strictLink,
+  strictPermissionsPolicy,
+  strictRetryAfter,
   strictSetCookie,
+  strictVary,
 } from './values.js';
 export {
   type HeaderNameIssue,
@@ -52,3 +71,28 @@ export type { IsValidLink, LinkIssue } from './grammars/link.js';
 export { validateLink } from './grammars/link.runtime.js';
 export type { CspIssue, IsValidCsp } from './grammars/csp.js';
 export { validateCsp } from './grammars/csp.runtime.js';
+export type { ContentTypeIssue, IsValidContentType } from './grammars/content-type.js';
+export { validateContentType } from './grammars/content-type.runtime.js';
+export type { IsValidRetryAfter, RetryAfterIssue } from './grammars/retry-after.js';
+export { validateRetryAfter } from './grammars/retry-after.runtime.js';
+export type { IsValidVary, VaryIssue } from './grammars/vary.js';
+export { validateVary } from './grammars/vary.runtime.js';
+export type {
+  IsValidPermissionsPolicy,
+  PermissionsPolicyIssue,
+} from './grammars/permissions-policy.js';
+export { validatePermissionsPolicy } from './grammars/permissions-policy.runtime.js';
+export type {
+  AllowCredentialsIssue,
+  AllowHeadersIssue,
+  AllowMethodsIssue,
+  AllowOriginIssue,
+  CorsMaxAgeIssue,
+} from './grammars/cors.js';
+export {
+  validateAllowCredentials,
+  validateAllowHeaders,
+  validateAllowMethods,
+  validateAllowOrigin,
+  validateCorsMaxAge,
+} from './grammars/cors.runtime.js';

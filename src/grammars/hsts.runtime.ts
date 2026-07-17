@@ -6,6 +6,7 @@
  * no BigInt/Number — the max-age comparison is lexicographic on the digit
  * string, so it stays exact for values beyond Number.MAX_SAFE_INTEGER.
  */
+import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
 import type { ValidationResult } from './set-cookie.runtime.js';
 
 const ok: ValidationResult = { valid: true };
@@ -161,6 +162,7 @@ function crossChecks(directives: string[]): string | null {
  * header value and returns the first problem found (or `{ valid: true }`).
  */
 export function validateHsts(value: string): ValidationResult {
+  if (hasCtl(value)) return fail(CTL_MESSAGE);
   if (value === '') {
     return fail('Strict-Transport-Security must contain max-age');
   }

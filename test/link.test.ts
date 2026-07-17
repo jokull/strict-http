@@ -203,10 +203,33 @@ describe('validateLink — cross-parameter requirements', () => {
   });
 });
 
+describe('validateLink — control characters (header-injection screen)', () => {
+  const CTL = 'value must not contain control characters — header-injection risk';
+
+  it('rejects CR/LF, NUL and tab before any other rule', () => {
+    expect(validateLink('</a.css>; rel=preload; as=style\r\nX: y')).toEqual({
+      valid: false,
+      issue: CTL,
+    });
+    expect(validateLink('</a.css>; rel=preload; as=style ')).toEqual({
+      valid: false,
+      issue: CTL,
+    });
+    expect(validateLink('</a.css>; rel=preload; as=style\t')).toEqual({
+      valid: false,
+      issue: CTL,
+    });
+  });
+});
+
 // ── type/runtime parity: identical messages returned at runtime ─────────────
 
 describe('type-level ↔ runtime parity (exact messages)', () => {
   const parity: Array<[string, string]> = [
+    [
+      '</a.css>; rel=preload; as=style\r\nX: y',
+      'value must not contain control characters — header-injection risk',
+    ],
     [
       'style.css; rel=preload; as=style',
       'link-value must start with "<" — got "style.css; rel=preload; as=style"',

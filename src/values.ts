@@ -11,6 +11,8 @@
  * `new Headers({...})`).
  */
 import type { CacheControlIssue } from './grammars/cache-control.js';
+import type { ContentTypeIssue } from './grammars/content-type.js';
+import { validateContentType } from './grammars/content-type.runtime.js';
 import { validateCacheControl } from './grammars/cache-control.runtime.js';
 import type { CspIssue } from './grammars/csp.js';
 import { validateCsp } from './grammars/csp.runtime.js';
@@ -20,6 +22,12 @@ import type { HstsIssue } from './grammars/hsts.js';
 import { validateHsts } from './grammars/hsts.runtime.js';
 import type { LinkIssue } from './grammars/link.js';
 import { validateLink } from './grammars/link.runtime.js';
+import type { PermissionsPolicyIssue } from './grammars/permissions-policy.js';
+import { validatePermissionsPolicy } from './grammars/permissions-policy.runtime.js';
+import type { RetryAfterIssue } from './grammars/retry-after.js';
+import { validateRetryAfter } from './grammars/retry-after.runtime.js';
+import type { VaryIssue } from './grammars/vary.js';
+import { validateVary } from './grammars/vary.runtime.js';
 import type { SetCookieIssue } from './grammars/set-cookie.js';
 import { validateSetCookie } from './grammars/set-cookie.runtime.js';
 import type { ValidationResult } from './grammars/set-cookie.runtime.js';
@@ -67,5 +75,35 @@ export function strictLink<const S extends string>(value: S & Checked<S, LinkIss
 /** Validated identity for a Content-Security-Policy value. */
 export function strictCsp<const S extends string>(value: S & Checked<S, CspIssue<S>>): S {
   enforce('Content-Security-Policy', validateCsp(value));
+  return value;
+}
+
+/** Validated identity for a Content-Type value. */
+export function strictContentType<const S extends string>(
+  value: S & Checked<S, ContentTypeIssue<S>>,
+): S {
+  enforce('Content-Type', validateContentType(value));
+  return value;
+}
+
+/** Validated identity for a Retry-After value (delta-seconds or IMF-fixdate). */
+export function strictRetryAfter<const S extends string>(
+  value: S & Checked<S, RetryAfterIssue<S>>,
+): S {
+  enforce('Retry-After', validateRetryAfter(value));
+  return value;
+}
+
+/** Validated identity for a Vary value. */
+export function strictVary<const S extends string>(value: S & Checked<S, VaryIssue<S>>): S {
+  enforce('Vary', validateVary(value));
+  return value;
+}
+
+/** Validated identity for a Permissions-Policy value. */
+export function strictPermissionsPolicy<const S extends string>(
+  value: S & Checked<S, PermissionsPolicyIssue<S>>,
+): S {
+  enforce('Permissions-Policy', validatePermissionsPolicy(value));
   return value;
 }

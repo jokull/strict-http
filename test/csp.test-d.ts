@@ -99,6 +99,13 @@ expectTypeOf<IsValidCsp<"default-src 'self';  script-src 'self'">>().toEqualType
 expectTypeOf<IsValidCsp<''>>().toEqualTypeOf<false>();
 expectTypeOf<IsValidCsp<"require-trusted-types-for script">>().toEqualTypeOf<false>();
 
+// ── control characters (header-injection screen, before all other rules) ────
+
+expectTypeOf<CspIssue<"default-src 'self'\r\nX: y">>().toEqualTypeOf<
+  'value must not contain control characters — header-injection risk'
+>();
+expectTypeOf<IsValidCsp<"default-src 'self'\r\nX: y">>().toEqualTypeOf<false>();
+
 // ── wide-string passthrough ─────────────────────────────────────────────────
 
 expectTypeOf<CspIssue<string>>().toEqualTypeOf<never>();

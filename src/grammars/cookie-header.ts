@@ -1,4 +1,4 @@
-import type { Prettify, Unquote } from '../internal.js';
+import type { ContainedChars, CtlChar, CtlMessage, Prettify, Unquote } from '../internal.js';
 import type { CheckName, CheckValue } from './set-cookie.js';
 
 /** Cookie request-header pairs are separated by exactly "; ". */
@@ -29,11 +29,13 @@ type CheckPairs<Pairs extends string[], Seen extends string = never> =
 export type CookieHeaderIssue<S extends string> =
   string extends S
     ? never
-    : CheckPairs<SplitPairs<S>> extends infer Result
-      ? Result extends string
-        ? Result
+    : [ContainedChars<S, CtlChar>] extends [never]
+      ? CheckPairs<SplitPairs<S>> extends infer Result
+        ? Result extends string
+          ? Result
+          : never
         : never
-      : never;
+      : CtlMessage;
 
 export type IsValidCookieHeader<S extends string> =
   [CookieHeaderIssue<S>] extends [never] ? true : false;

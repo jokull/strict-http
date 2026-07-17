@@ -1,4 +1,4 @@
-import type { IsAllDigits } from '../internal.js';
+import type { ContainedChars, CtlChar, CtlMessage, IsAllDigits } from '../internal.js';
 
 /**
  * Response `Cache-Control` grammar (also used verbatim for `CDN-Cache-Control`).
@@ -177,9 +177,14 @@ type CrossChecks<Keys extends string> =
 export type CacheControlIssue<S extends string> =
   string extends S
     ? never
-    : S extends ''
-      ? 'Cache-Control must contain at least one directive'
-      : SplitComma<S> extends [infer Head extends string, ...infer Tail extends string[]]
+    : [ContainedChars<S, CtlChar>] extends [never]
+      ? CacheControlGrammarIssue<S>
+      : CtlMessage;
+
+type CacheControlGrammarIssue<S extends string> =
+  S extends ''
+    ? 'Cache-Control must contain at least one directive'
+    : SplitComma<S> extends [infer Head extends string, ...infer Tail extends string[]]
         ? HeadResult<Head> extends ['err', infer M extends string]
           ? M
           : HeadResult<Head> extends ['ok', infer K extends string]

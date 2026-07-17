@@ -3,10 +3,33 @@
  * issue detector and runtime mirror for its value grammar. Headers without a
  * registered grammar pass through unchecked.
  */
-import type { FirstDisallowedChar, TokenChar } from './internal.js';
+import type {
+  ContainedChars,
+  CtlMessage,
+  FirstDisallowedChar,
+  HeaderCtlChar,
+  TokenChar,
+} from './internal.js';
+import { CTL_MESSAGE, hasCtl } from './grammars/ctl.runtime.js';
 import type { CacheControlIssue } from './grammars/cache-control.js';
 import { validateCacheControl } from './grammars/cache-control.runtime.js';
+import type { ContentTypeIssue } from './grammars/content-type.js';
+import { validateContentType } from './grammars/content-type.runtime.js';
 import type { CookieHeaderIssue } from './grammars/cookie-header.js';
+import type {
+  AllowCredentialsIssue,
+  AllowHeadersIssue,
+  AllowMethodsIssue,
+  AllowOriginIssue,
+  CorsMaxAgeIssue,
+} from './grammars/cors.js';
+import {
+  validateAllowCredentials,
+  validateAllowHeaders,
+  validateAllowMethods,
+  validateAllowOrigin,
+  validateCorsMaxAge,
+} from './grammars/cors.runtime.js';
 import type { CspIssue } from './grammars/csp.js';
 import { validateCsp } from './grammars/csp.runtime.js';
 import type { ETagIssue } from './grammars/etag.js';
@@ -15,6 +38,12 @@ import type { HstsIssue } from './grammars/hsts.js';
 import { validateHsts } from './grammars/hsts.runtime.js';
 import type { LinkIssue } from './grammars/link.js';
 import { validateLink } from './grammars/link.runtime.js';
+import type { PermissionsPolicyIssue } from './grammars/permissions-policy.js';
+import { validatePermissionsPolicy } from './grammars/permissions-policy.runtime.js';
+import type { RetryAfterIssue } from './grammars/retry-after.js';
+import { validateRetryAfter } from './grammars/retry-after.runtime.js';
+import type { VaryIssue } from './grammars/vary.js';
+import { validateVary } from './grammars/vary.runtime.js';
 import type { SetCookieIssue } from './grammars/set-cookie.js';
 import { validateCookieHeader, validateSetCookie } from './grammars/set-cookie.runtime.js';
 import type { ValidationResult } from './grammars/set-cookie.runtime.js';
@@ -27,7 +56,12 @@ import type { ValidationResult } from './grammars/set-cookie.runtime.js';
 export type HeaderValueIssue<Name extends string, Value extends string> =
   string extends Value
     ? never
-    : Lowercase<Name> extends 'cookie'
+    : [ContainedChars<Value, HeaderCtlChar>] extends [never]
+      ? GrammarValueIssue<Name, Value>
+      : CtlMessage;
+
+type GrammarValueIssue<Name extends string, Value extends string> =
+  Lowercase<Name> extends 'cookie'
       ? CookieHeaderIssue<Value>
       : Lowercase<Name> extends 'set-cookie'
         ? SetCookieIssue<Value>
@@ -43,7 +77,27 @@ export type HeaderValueIssue<Name extends string, Value extends string> =
                     | 'content-security-policy'
                     | 'content-security-policy-report-only'
                 ? CspIssue<Value>
-                : never;
+                : Lowercase<Name> extends 'content-type'
+                  ? ContentTypeIssue<Value>
+                  : Lowercase<Name> extends 'retry-after'
+                    ? RetryAfterIssue<Value>
+                    : Lowercase<Name> extends 'vary'
+                      ? VaryIssue<Value>
+                      : Lowercase<Name> extends 'permissions-policy'
+                        ? PermissionsPolicyIssue<Value>
+                        : Lowercase<Name> extends 'access-control-allow-origin'
+                          ? AllowOriginIssue<Value>
+                          : Lowercase<Name> extends 'access-control-allow-methods'
+                            ? AllowMethodsIssue<Value>
+                            : Lowercase<Name> extends
+                                  | 'access-control-allow-headers'
+                                  | 'access-control-expose-headers'
+                              ? AllowHeadersIssue<Value>
+                              : Lowercase<Name> extends 'access-control-allow-credentials'
+                                ? AllowCredentialsIssue<Value>
+                                : Lowercase<Name> extends 'access-control-max-age'
+                                  ? CorsMaxAgeIssue<Value>
+                                  : never;
 
 /** Header field names are RFC 9110 tokens. */
 export type HeaderNameIssue<Name extends string> =
@@ -65,6 +119,16 @@ const grammars: Record<string, (value: string) => ValidationResult> = {
   link: validateLink,
   'content-security-policy': validateCsp,
   'content-security-policy-report-only': validateCsp,
+  'content-type': validateContentType,
+  'retry-after': validateRetryAfter,
+  vary: validateVary,
+  'permissions-policy': validatePermissionsPolicy,
+  'access-control-allow-origin': validateAllowOrigin,
+  'access-control-allow-methods': validateAllowMethods,
+  'access-control-allow-headers': validateAllowHeaders,
+  'access-control-expose-headers': validateAllowHeaders,
+  'access-control-allow-credentials': validateAllowCredentials,
+  'access-control-max-age': validateCorsMaxAge,
 };
 
 /**
@@ -72,6 +136,7 @@ const grammars: Record<string, (value: string) => ValidationResult> = {
  * registered grammar. Headers without a grammar always pass.
  */
 export function validateHeaderValue(name: string, value: string): ValidationResult {
+  if (hasCtl(value, true)) return { valid: false, issue: CTL_MESSAGE };
   const grammar = grammars[name.toLowerCase()];
   return grammar ? grammar(value) : { valid: true };
 }

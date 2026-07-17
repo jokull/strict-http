@@ -44,6 +44,41 @@ editor.
 Static checking goes as far as the type system can genuinely see — then
 runtime covers the last mile with the same contract, not a weaker one.
 
+And beyond the mirrored grammars there is a third layer: the **audit tier**,
+where runtime is allowed to know things the compiler never can.
+
+## The audit tier
+
+`audit*` functions return *all* findings (not first-wins), each tagged with
+which engine produced it:
+
+```ts
+import { auditSetCookie } from 'strict-http';
+
+auditSetCookie('id=1; Expires=Mon, 21 Oct 2026 07:28:00 GMT; Max-Age=99999999');
+// [
+//   { severity: 'error', rule: 'expires-date', engine: 'runtime',
+//     message: 'Expires weekday is wrong — 21 Oct 2026 is a Wed, not Mon' },
+//   { severity: 'warn', rule: 'lifetime-cap', engine: 'runtime',
+//     message: 'Max-Age 99999999 exceeds 34560000 (400 days) — …' },
+// ]
+```
+
+Runtime-only checks: the 4096-octet cookie cap (measured in real octets),
+`Expires` date semantics (does that weekday exist? does that date?) and the
+400-day lifetime cap browsers now enforce, CSP nonce entropy (≥128 bits),
+duplicate CSP sources, 32-bit delta-seconds overflow, `Link` target URL
+parsing, `Content-Length` vs. the actual body, and total-header byte budgets.
+
+The composites take an opt-in audit mode:
+
+```ts
+strictResponse(body, init, { audit: 'warn' });  // console.warn findings
+strictResponse(body, init, { audit: 'error' }); // throw on error-severity
+```
+
+Grammar findings never appear twice — they're already enforced with a throw.
+
 ## It's just strings
 
 Every function in the granular tier is a **validated identity function**: it
@@ -222,7 +257,13 @@ setResponseHeaders(new Headers(strictHeaders({
 | `Content-Security-Policy` (+ `-Report-Only`) | directive names and casing, duplicates — and source-expression rules: bare keywords (`self` vs `'self'`, the classic), nonce/hash shape (`'nonce-<base64>'`, `sha256/384/512`), `'none'` must be alone, `upgrade-insecure-requests` takes no value, deprecated `block-all-mixed-content`, sandbox flag enum |
 | `Link` | `<URI>` bracketing, parameter grammar, duplicates — `rel` required, `rel=preload` ⇒ `as` with the destination enum, `crossorigin`/`fetchpriority` value enums, MIME-shaped `type` |
 | `ETag` | must be quoted (`"abc"` not `abc` — the classic), `W/` weak prefix casing, forbidden characters in the opaque tag |
+| CORS (`Access-Control-*`) | `Allow-Origin` takes ONE origin or `*`, never a list (the classic); `null` flagged as dangerous; `Allow-Credentials` is exactly `true` (there is no `false`); method/header lists with casing, duplicates and `*`-must-be-alone; integer `Max-Age` |
+| `Permissions-Policy` | entry grammar, feature casing, duplicates — and the anti-CSP quoting trap: keywords are *unquoted* (`camera=(self)`, not `('self')`), origins are *double-quoted* |
+| `Content-Type` | `type/subtype` shape, lowercase canonical form, `charset`/`boundary` params with separator and casing rules |
+| `Retry-After` | delta-seconds integer or IMF-fixdate |
+| `Vary` | header-name tokens, `*` must be alone, case-insensitive duplicates |
 | header names | RFC 9110 token characters |
+| **every value** | control characters (CR/LF/NUL…) rejected everywhere — the header-injection class, screened before any grammar rule in both engines |
 | cross-header | `Set-Cookie` + `Cache-Control: public`, `Access-Control-Allow-Credentials: true` + `Allow-Origin: *`, redirects without `Location`, null-body statuses with a body |
 
 Every row applies to **both engines** — the type-level check on literals and
@@ -234,9 +275,8 @@ the `validate*` runtime mirrors (`validateSetCookie`, `validateCacheControl`,
 
 Deployment context (is this actually served over HTTPS? does this `Domain`
 match the origin?) is nobody's validation job. Unregistered headers pass
-through untouched: strictness is opt-in per grammar, and the registry is
-growing (Permissions-Policy, CORS value grammars, and Retry-After are on the
-roadmap).
+through with only the universal control-character screen: per-grammar
+strictness is opt-in by design, and the registry keeps growing.
 
 ## Prior art
 

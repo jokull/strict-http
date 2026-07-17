@@ -78,6 +78,14 @@ describe('HstsIssue — invalid values (rejection only)', () => {
   });
 });
 
+describe('HstsIssue — control characters', () => {
+  it('rejects CR/LF before any grammar rule', () => {
+    expectTypeOf<
+      HstsIssue<'max-age=0\r\nX: y'>
+    >().toEqualTypeOf<'value must not contain control characters — header-injection risk'>();
+  });
+});
+
 describe('HstsIssue — wide strings pass through', () => {
   it('does not flag the unconstrained string type', () => {
     expectTypeOf<HstsIssue<string>>().toEqualTypeOf<never>();

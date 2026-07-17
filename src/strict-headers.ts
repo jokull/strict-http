@@ -1,9 +1,36 @@
+import { auditHeaderValue } from './audit.js';
 import {
   type HeaderNameIssue,
   type HeaderValueIssue,
   validateHeaderName,
   validateHeaderValue,
 } from './registry.js';
+
+export type AuditMode = 'off' | 'warn' | 'error';
+
+export interface StrictOptions {
+  /**
+   * Run the audit tier (runtime-only depth: byte budgets, date semantics,
+   * nonce entropy) on top of grammar enforcement. 'warn' logs findings via
+   * console.warn; 'error' additionally throws on error-severity findings.
+   * Default 'off'.
+   */
+  audit?: AuditMode;
+}
+
+/** @internal shared by strictHeaders and strictResponse */
+export function runAudit(mode: AuditMode | undefined, headers: Record<string, string>): void {
+  if (mode === undefined || mode === 'off') return;
+  for (const [name, value] of Object.entries(headers)) {
+    for (const finding of auditHeaderValue(name, value)) {
+      if (finding.rule === 'grammar') continue; // already enforced with a throw
+      if (mode === 'error' && finding.severity === 'error') {
+        throw new TypeError(`${name}: ${finding.message}`);
+      }
+      console.warn(`[strict-http] ${name}: ${finding.message}`);
+    }
+  }
+}
 
 /**
  * Maps a header record to itself, replacing any invalid name or value with
@@ -32,6 +59,7 @@ export type StrictHeadersCheck<H extends Record<string, string>> = {
  */
 export function strictHeaders<const H extends Record<string, string>>(
   headers: H & StrictHeadersCheck<H>,
+  options?: StrictOptions,
 ): H {
   for (const [name, value] of Object.entries(headers as Record<string, string>)) {
     const nameResult = validateHeaderName(name);
@@ -39,5 +67,6 @@ export function strictHeaders<const H extends Record<string, string>>(
     const valueResult = validateHeaderValue(name, value);
     if (!valueResult.valid) throw new TypeError(`${name}: ${valueResult.issue}`);
   }
+  runAudit(options?.audit, headers as Record<string, string>);
   return headers;
 }

@@ -8,6 +8,7 @@
  */
 
 import type { ValidationResult } from './set-cookie.runtime.js';
+import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
 
 const ok: ValidationResult = { valid: true };
 const fail = (issue: string): ValidationResult => ({ valid: false, issue });
@@ -301,6 +302,7 @@ function checkLinkValue(lv: string): string | null {
  * returns the first problem found (or `{ valid: true }`).
  */
 export function validateLink(value: string): ValidationResult {
+  if (hasCtl(value)) return fail(CTL_MESSAGE);
   if (value === '') return fail('Link must contain at least one link-value');
 
   // SplitCommaSpace<S>: link-values separated by exactly ", ".

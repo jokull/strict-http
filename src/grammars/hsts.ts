@@ -1,4 +1,11 @@
-import type { IsAllDigits, SplitSemi, StripLeadingSpace } from '../internal.js';
+import type {
+  ContainedChars,
+  CtlChar,
+  CtlMessage,
+  IsAllDigits,
+  SplitSemi,
+  StripLeadingSpace,
+} from '../internal.js';
 
 /**
  * Type-level validator for the Strict-Transport-Security header value grammar
@@ -156,9 +163,14 @@ type CrossChecks<Ds extends string[]> =
 export type HstsIssue<S extends string> =
   string extends S
     ? never
-    : S extends ''
-      ? 'Strict-Transport-Security must contain max-age'
-      : CheckDirectivePieces<SplitSemi<S>> extends infer PieceRes
+    : [ContainedChars<S, CtlChar>] extends [never]
+      ? HstsGrammarIssue<S>
+      : CtlMessage;
+
+type HstsGrammarIssue<S extends string> =
+  S extends ''
+    ? 'Strict-Transport-Security must contain max-age'
+    : CheckDirectivePieces<SplitSemi<S>> extends infer PieceRes
         ? PieceRes extends string
           ? PieceRes
           : CrossChecks<StripLeadingSpace<SplitSemi<S>>> extends infer Cross

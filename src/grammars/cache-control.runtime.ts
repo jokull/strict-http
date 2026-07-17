@@ -6,6 +6,7 @@
  * ES2022. Used for both Cache-Control and CDN-Cache-Control.
  */
 
+import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
 import type { ValidationResult } from './set-cookie.runtime.js';
 
 const ok: ValidationResult = { valid: true };
@@ -173,6 +174,7 @@ function crossChecks(seen: Set<string>): string | null {
  * `{ valid: true }`).
  */
 export function validateCacheControl(value: string): ValidationResult {
+  if (hasCtl(value)) return fail(CTL_MESSAGE);
   if (value === '') return fail('Cache-Control must contain at least one directive');
 
   // SplitComma<S>: split on every ",".

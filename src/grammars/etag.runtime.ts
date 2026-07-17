@@ -6,6 +6,7 @@
  * Dependency-free, ES2022.
  */
 
+import { CTL_MESSAGE, hasCtl } from './ctl.runtime.js';
 import type { ValidationResult } from './set-cookie.runtime.js';
 
 const ok: ValidationResult = { valid: true };
@@ -50,6 +51,7 @@ function checkOpaque(v: string): string | null {
  * returns the first problem found (or `{ valid: true }`).
  */
 export function validateETag(value: string): ValidationResult {
+  if (hasCtl(value)) return fail(CTL_MESSAGE);
   if (value === '') return fail('ETag must not be empty');
 
   if (value.startsWith('w/')) {

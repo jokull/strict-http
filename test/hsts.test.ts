@@ -114,6 +114,23 @@ describe('validateHsts — rejects invalid values', () => {
   });
 });
 
+describe('validateHsts — control characters', () => {
+  const CTL = 'value must not contain control characters — header-injection risk';
+
+  it('rejects CR/LF (header injection), before any grammar rule', () => {
+    expect(issue('max-age=0\r\nX: y')).toBe(CTL);
+  });
+
+  it('rejects a bare CR and a bare LF', () => {
+    expect(issue('max-age=0\r')).toBe(CTL);
+    expect(issue('max-age=0\n')).toBe(CTL);
+  });
+
+  it('rejects a tab (strict grammar form disallows HTAB)', () => {
+    expect(issue('max-age=0\t')).toBe(CTL);
+  });
+});
+
 /**
  * Parity block: the runtime must return the exact same message string the type
  * level produces for the same input. Each `expected` here is copied verbatim
@@ -145,6 +162,10 @@ describe('validateHsts — type/runtime message parity', () => {
     },
     { input: 'max-age=-1', expected: 'max-age must be a non-negative integer — got "-1"' },
     { input: '', expected: 'Strict-Transport-Security must contain max-age' },
+    {
+      input: 'max-age=0\r\nX: y',
+      expected: 'value must not contain control characters — header-injection risk',
+    },
   ];
 
   for (const { input, expected } of cases) {

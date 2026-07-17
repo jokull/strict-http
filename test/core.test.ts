@@ -23,6 +23,15 @@ describe('runtime validateHeaderValue', () => {
     expect(validateHeaderValue('X-Custom', 'anything; goes')).toEqual({ valid: true });
   });
 
+  it('rejects control characters in any value — header injection', () => {
+    const ctl = { valid: false, issue: 'value must not contain control characters — header-injection risk' };
+    expect(validateHeaderValue('X-Custom', 'evil\r\nSet-Cookie: pwned=1')).toEqual(ctl);
+    expect(validateHeaderValue('Set-Cookie', 'a=b\r\nX: y')).toEqual(ctl);
+    expect(validateHeaderValue('Set-Cookie', 'a=b\u0000')).toEqual(ctl);
+    expect(validateHeaderValue('X-Custom', 'a\tb')).toEqual({ valid: true });
+    expect(validateHeaderValue('Set-Cookie', 'a=b\tc')).toEqual(ctl);
+  });
+
   it('validates header names', () => {
     expect(validateHeaderName('X-Total-Count')).toEqual({ valid: true });
     expect(validateHeaderName('Cache Control')).toEqual({

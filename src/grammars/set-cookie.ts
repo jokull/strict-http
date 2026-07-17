@@ -1,6 +1,8 @@
 import type {
   Alpha,
   ContainedChars,
+  CtlChar,
+  CtlMessage,
   Digit,
   FirstDisallowedChar,
   IsAllDigits,
@@ -39,7 +41,12 @@ export type CheckValue<Value extends string, Name extends string> =
     ? true
     : `invalid character "${ContainedChars<Unquote<Value>, ForbiddenValueChar>}" in the value of cookie "${Name}" — whitespace, DQUOTE, comma, semicolon and backslash must be percent-encoded (RFC 6265 cookie-octet)`;
 
-/** IMF-fixdate: "Wed, 21 Oct 2026 07:28:00 GMT" */
+/**
+ * IMF-fixdate: "Wed, 21 Oct 2026 07:28:00 GMT". Exported for reuse by other
+ * grammars that accept HTTP dates (Retry-After).
+ */
+export type IsImfFixdate<S extends string> = IsCookieDate<S>;
+
 type IsCookieDate<S extends string> =
   S extends `${Weekday}, ${infer R1}`
     ? R1 extends `${infer DD} ${infer R2}`
@@ -184,7 +191,12 @@ type CrossChecks<Name extends string, Attrs extends string[]> =
 export type SetCookieIssue<S extends string> =
   string extends S
     ? never
-    : SplitSemi<S> extends [infer Pair extends string, ...infer RawAttrs extends string[]]
+    : [ContainedChars<S, CtlChar>] extends [never]
+      ? SetCookieGrammarIssue<S>
+      : CtlMessage;
+
+type SetCookieGrammarIssue<S extends string> =
+  SplitSemi<S> extends [infer Pair extends string, ...infer RawAttrs extends string[]]
       ? Pair extends `${infer Name}=${infer Value}`
         ? CheckName<Name> extends infer NameResult
           ? NameResult extends string

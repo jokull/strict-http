@@ -1,6 +1,8 @@
 import type {
   Alpha,
   ContainedChars,
+  CtlChar,
+  CtlMessage,
   Digit,
   FirstDisallowedChar,
   SplitSemi,
@@ -236,9 +238,14 @@ type CheckLinkValues<LVs extends string[]> =
 export type LinkIssue<S extends string> =
   string extends S
     ? never
-    : S extends ''
-      ? 'Link must contain at least one link-value'
-      : CheckLinkValues<SplitCommaSpace<S>>;
+    : [ContainedChars<S, CtlChar>] extends [never]
+      ? LinkGrammarIssue<S>
+      : CtlMessage;
+
+type LinkGrammarIssue<S extends string> =
+  S extends ''
+    ? 'Link must contain at least one link-value'
+    : CheckLinkValues<SplitCommaSpace<S>>;
 
 export type IsValidLink<S extends string> =
   [LinkIssue<S>] extends [never] ? true : false;
